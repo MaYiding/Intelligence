@@ -1,0 +1,2 @@
+/* 全局样式入口：Tailwind（含 preflight 重置）。控制台组件的原子类依赖它。 */
+@import "tailwindcss";
