@@ -176,7 +176,12 @@ def list_simulations(request: Request, project_id: str):
 
 @router.get('/simulation/{sim_id}')
 def get_simulation(request: Request, sim_id: str):
-    return ok(service(request).simulation(sim_id))
+    svc = service(request)
+    # FastAPI matches this single-segment route before the compatibility list/history routes.
+    if sim_id in ('list', 'history'):
+        rows = svc.db.all('SELECT simulation_id FROM simulations ORDER BY created_at DESC LIMIT 50')
+        return ok([svc.simulation(row['simulation_id'], include_turns=False) for row in rows])
+    return ok(svc.simulation(sim_id))
 
 
 @router.post('/simulation/{sim_id}/start', status_code=202)
