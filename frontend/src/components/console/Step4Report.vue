@@ -8,7 +8,7 @@
           <!-- Report Header -->
           <div class="report-header-block">
             <div class="report-meta">
-              <span class="report-tag">Prediction Report</span>
+              <span class="report-tag">推演报告</span>
               <span class="report-id">ID: {{ reportId || 'REF-2024-X92' }}</span>
             </div>
             <h1 class="main-title">{{ reportOutline.title }}</h1>
@@ -16,7 +16,7 @@
             <div class="header-divider"></div>
           </div>
 
-          <!-- Sections List -->
+          <!-- 章节 List -->
           <div class="sections-list">
             <div 
               v-for="(section, idx) in reportOutline.sections" 
@@ -34,7 +34,7 @@
                 <svg 
                   v-if="isSectionCompleted(idx + 1)" 
                   class="collapse-icon" 
-                  :class="{ 'is-collapsed': collapsedSections.has(idx) }"
+                  :class="{ 'is-collapsed': collapsed章节.has(idx) }"
                   viewBox="0 0 24 24" 
                   width="20" 
                   height="20" 
@@ -46,9 +46,9 @@
                 </svg>
               </div>
               
-              <div class="section-body" v-show="!collapsedSections.has(idx)">
+              <div class="section-body" v-show="!collapsed章节.has(idx)">
                 <!-- Completed Content -->
-                <div v-if="generatedSections[idx + 1]" class="generated-content" v-html="renderMarkdown(generatedSections[idx + 1])"></div>
+                <div v-if="generated章节[idx + 1]" class="generated-content" v-html="renderMarkdown(generated章节[idx + 1])"></div>
                 
                 <!-- Loading State -->
                 <div v-else-if="currentSectionIndex === idx + 1" class="loading-state">
@@ -72,7 +72,7 @@
             <div class="waiting-ring"></div>
             <div class="waiting-ring"></div>
           </div>
-          <span class="waiting-text">{{ isPlanningOutline ? '正在规划报告大纲...' : 'Waiting for Report Agent...' }}</span>
+          <span class="waiting-text">{{ isPlanningOutline ? '正在规划报告大纲...' : '等待报告智能体…' }}</span>
         </div>
       </div>
 
@@ -82,15 +82,15 @@
         <div class="workflow-overview" v-if="agentLogs.length > 0 || reportOutline">
           <div class="workflow-metrics">
             <div class="metric">
-              <span class="metric-label">Sections</span>
-              <span class="metric-value mono">{{ completedSections }}/{{ totalSections }}</span>
+              <span class="metric-label">章节</span>
+              <span class="metric-value mono">{{ completed章节 }}/{{ total章节 }}</span>
             </div>
             <div class="metric">
-              <span class="metric-label">Elapsed</span>
-              <span class="metric-value mono">{{ formatElapsedTime }}</span>
+              <span class="metric-label">耗时</span>
+              <span class="metric-value mono">{{ format耗时Time }}</span>
             </div>
             <div class="metric">
-              <span class="metric-label">Tools</span>
+              <span class="metric-label">工具</span>
               <span class="metric-value mono">{{ totalToolCalls }}</span>
             </div>
             <div class="metric metric-right">
@@ -137,7 +137,7 @@
           <div class="step-indicator-bar" @click="forceRightScrollToTop()">
             <span class="indicator-dot"></span>
             <span class="indicator-text">{{ activeStep.noLabel }} · {{ activeStep.title }}</span>
-            <span class="indicator-progress mono">章节 {{ completedSections }}/{{ totalSections }}</span>
+            <span class="indicator-progress mono">章节 {{ completed章节 }}/{{ total章节 }}</span>
             <span class="indicator-expand-hint">↑</span>
           </div>
           <div class="step-indicator-dropdown">
@@ -189,11 +189,11 @@
                   <!-- Report Start -->
                   <template v-if="log.action === 'report_start'">
                     <div class="info-row">
-                      <span class="info-key">Simulation</span>
+                      <span class="info-key">模拟</span>
                       <span class="info-val mono">{{ log.details?.simulation_id }}</span>
                     </div>
                     <div class="info-row" v-if="log.details?.simulation_requirement">
-                      <span class="info-key">Requirement</span>
+                      <span class="info-key">需求</span>
                       <span class="info-val">{{ log.details.simulation_requirement }}</span>
                     </div>
                   </template>
@@ -332,7 +332,7 @@
                     <div class="llm-meta">
                       <span class="meta-tag">Iteration {{ log.details?.iteration }}</span>
                       <span class="meta-tag" :class="{ active: log.details?.has_tool_calls }">
-                        Tools: {{ log.details?.has_tool_calls ? 'Yes' : 'No' }}
+                        工具: {{ log.details?.has_tool_calls ? 'Yes' : 'No' }}
                       </span>
                       <span class="meta-tag" :class="{ active: log.details?.has_final_answer, 'final-answer': log.details?.has_final_answer }">
                         Final: {{ log.details?.has_final_answer ? 'Yes' : 'No' }}
@@ -357,12 +357,12 @@
                         <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
                         <polyline points="22 4 12 14.01 9 11.01"></polyline>
                       </svg>
-                      <span>Report Generation Complete</span>
+                      <span>报告生成完成</span>
                     </div>
                   </template>
                 </div>
 
-                <!-- Footer: Elapsed Time + Action Buttons -->
+                <!-- Footer: 耗时 + Action Buttons -->
                 <div class="timeline-footer" v-if="log.elapsed_seconds || (log.action === 'tool_call' && log.details?.parameters) || log.action === 'tool_result' || (log.action === 'llm_response' && log.details?.response)">
                   <span v-if="log.elapsed_seconds" class="elapsed-badge">+{{ log.elapsed_seconds.toFixed(1) }}s</span>
                   <span v-else class="elapsed-placeholder"></span>
@@ -391,7 +391,7 @@
           <!-- Empty State -->
           <div v-if="agentLogs.length === 0 && !isComplete" class="workflow-empty">
             <div class="empty-pulse"></div>
-            <span>Waiting for agent activity...</span>
+            <span>等待智能体活动…</span>
           </div>
         </div>
       </div>
@@ -400,7 +400,7 @@
     <!-- Bottom Console Logs -->
     <div class="console-logs">
       <div class="log-header">
-        <span class="log-title">CONSOLE OUTPUT</span>
+        <span class="log-title">控制台输出</span>
         <span class="log-id">{{ reportId || 'NO_REPORT' }}</span>
       </div>
       <div class="log-content" ref="logContent">

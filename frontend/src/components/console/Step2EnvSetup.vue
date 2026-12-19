@@ -22,19 +22,19 @@
 
           <div v-if="simulationId" class="info-card">
             <div class="info-row">
-              <span class="info-label">Project ID</span>
+              <span class="info-label">项目标识</span>
               <span class="info-value mono">{{ projectData?.project_id }}</span>
             </div>
             <div class="info-row">
-              <span class="info-label">Graph ID</span>
+              <span class="info-label">图谱标识</span>
               <span class="info-value mono">{{ projectData?.graph_id }}</span>
             </div>
             <div class="info-row">
-              <span class="info-label">Simulation ID</span>
+              <span class="info-label">模拟 ID</span>
               <span class="info-value mono">{{ simulationId }}</span>
             </div>
             <div class="info-row">
-              <span class="info-label">Task ID</span>
+              <span class="info-label">任务标识</span>
               <span class="info-value mono">{{ taskId || '异步任务已完成' }}</span>
             </div>
           </div>
@@ -90,7 +90,7 @@
                 @click="selectProfile(profile)"
               >
                 <div class="profile-header">
-                  <span class="profile-realname">{{ profile.username || 'Unknown' }}</span>
+                  <span class="profile-realname">{{ profile.username || '未知' }}</span>
                   <span class="profile-username">@{{ profile.name || `agent_${idx}` }}</span>
                 </div>
                 <div class="profile-meta">
@@ -519,17 +519,17 @@
             </button>
 
             <!-- 双按钮布局：有模拟结果时显示 -->
-            <div v-if="(existingReportId || hasSimulationRun) && phase >= 4" class="action-btn-group">
+            <div v-if="(existingReportId || has模拟Run) && phase >= 4" class="action-btn-group">
               <button
                 class="action-btn primary"
-                @click="goToExistingSimulation"
+                @click="goToExisting模拟"
               >
-                {{ isSimulationRunning ? '查看模拟进度 ➝' : '查看模拟结果' }}
+                {{ is模拟Running ? '查看模拟进度 ➝' : '查看模拟结果' }}
               </button>
               <button
-                v-if="!isSimulationRunning"
+                v-if="!is模拟Running"
                 class="action-btn-mini"
-                @click="handleStartSimulation"
+                @click="handleStart模拟"
               >
                 <span class="icon">↻</span> 重新模拟
               </button>
@@ -540,7 +540,7 @@
               v-else
               class="action-btn primary"
               :disabled="phase < 4"
-              @click="handleStartSimulation"
+              @click="handleStart模拟"
             >
               启动双平台模拟
             </button>
@@ -639,7 +639,7 @@
     <!-- Bottom Info / Logs -->
     <div class="system-logs">
       <div class="log-header">
-        <span class="log-title">SYSTEM DASHBOARD</span>
+        <span class="log-title">系统面板</span>
         <span class="log-id">{{ simulationId || 'NO_SIMULATION' }}</span>
       </div>
       <div class="log-content" ref="logContentRef">

@@ -65,7 +65,7 @@ const handleGoBack = () => {
 }
 
 const handleNextStep = (params = {}) => {
-  layout.addLog('进入 Step 3: 开始模拟')
+  layout.addLog('进入步骤 3: 开始模拟')
 
   if (params.maxRounds) {
     layout.addLog(`自定义模拟轮数: ${params.maxRounds} 轮`)
@@ -207,7 +207,7 @@ const checkExistingReport = async () => {
 }
 
 onMounted(async () => {
-  layout.addLog('SimulationView 初始化')
+  layout.addLog('模拟页面初始化')
   layout.setStepInfo(2, '环境搭建')
   layout.setCurrentPhase(2)
   layout.viewMode.value = 'split'

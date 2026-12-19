@@ -53,7 +53,7 @@
                
                <!-- Attributes -->
                <div class="detail-section" v-if="selectedOntologyItem.attributes?.length">
-                  <span class="section-label">ATTRIBUTES</span>
+                  <span class="section-label">属性</span>
                   <div class="attr-list">
                      <div v-for="attr in selectedOntologyItem.attributes" :key="attr.name" class="attr-item">
                         <span class="attr-name">{{ attr.name }}</span>
@@ -65,7 +65,7 @@
 
                <!-- Examples (Entity) -->
                <div class="detail-section" v-if="selectedOntologyItem.examples?.length">
-                  <span class="section-label">EXAMPLES</span>
+                  <span class="section-label">示例</span>
                   <div class="example-list">
                      <span v-for="ex in selectedOntologyItem.examples" :key="ex" class="example-tag">{{ ex }}</span>
                   </div>
@@ -73,7 +73,7 @@
 
                <!-- Source/Target (Relation) -->
                <div class="detail-section" v-if="selectedOntologyItem.source_targets?.length">
-                  <span class="section-label">CONNECTIONS</span>
+                  <span class="section-label">连接</span>
                   <div class="conn-list">
                      <div v-for="(conn, idx) in selectedOntologyItem.source_targets" :key="idx" class="conn-item">
                         <span class="conn-node">{{ conn.source }}</span>
@@ -87,7 +87,7 @@
 
           <!-- Generated Entity Tags -->
           <div v-if="projectData?.ontology?.entity_types" class="tags-container" :class="{ 'dimmed': selectedOntologyItem }">
-            <span class="tag-label">GENERATED ENTITY TYPES</span>
+            <span class="tag-label">生成的实体类型</span>
             <div class="tags-list">
               <span 
                 v-for="entity in projectData.ontology.entity_types" 
@@ -102,7 +102,7 @@
 
           <!-- Generated Relation Tags -->
           <div v-if="projectData?.ontology?.edge_types" class="tags-container" :class="{ 'dimmed': selectedOntologyItem }">
-            <span class="tag-label">GENERATED RELATION TYPES</span>
+            <span class="tag-label">生成的关系类型</span>
             <div class="tags-list">
               <span 
                 v-for="rel in projectData.ontology.edge_types" 
@@ -172,21 +172,21 @@
           <p class="description">情报入库已完成，请进入下一步进行模拟环境搭建</p>
 
           <!-- 双按钮布局：已有 simulation 时显示 -->
-          <div v-if="existingSimulationId && currentPhase >= 2" class="action-btn-group">
+          <div v-if="existing模拟Id && currentPhase >= 2" class="action-btn-group">
             <button
               class="action-btn primary"
-              @click="goToExistingSimulation"
+              @click="goToExisting模拟"
             >
               进入已有环境搭建 ➝
             </button>
             <button
               class="action-btn-mini"
-              :disabled="creatingSimulation"
+              :disabled="creating模拟"
               @click="handleEnterEnvSetup"
             >
-              <span v-if="creatingSimulation" class="spinner-xs"></span>
+              <span v-if="creating模拟" class="spinner-xs"></span>
               <span v-else class="icon">↻</span>
-              {{ creatingSimulation ? '创建中' : '重建环境' }}
+              {{ creating模拟 ? '创建中' : '重建环境' }}
             </button>
           </div>
 
@@ -194,11 +194,11 @@
           <button
             v-else
             class="action-btn"
-            :disabled="currentPhase < 2 || creatingSimulation"
+            :disabled="currentPhase < 2 || creating模拟"
             @click="handleEnterEnvSetup"
           >
-            <span v-if="creatingSimulation" class="spinner-sm"></span>
-            {{ creatingSimulation ? '创建中...' : '进入环境搭建 ➝' }}
+            <span v-if="creating模拟" class="spinner-sm"></span>
+            {{ creating模拟 ? '创建中...' : '进入环境搭建 ➝' }}
           </button>
         </div>
       </div>
@@ -207,7 +207,7 @@
     <!-- Bottom Info / Logs -->
     <div class="system-logs">
       <div class="log-header">
-        <span class="log-title">SYSTEM DASHBOARD</span>
+        <span class="log-title">系统面板</span>
         <span class="log-id">{{ projectData?.project_id || 'NO_PROJECT' }}</span>
       </div>
       <div class="log-content" ref="logContent">

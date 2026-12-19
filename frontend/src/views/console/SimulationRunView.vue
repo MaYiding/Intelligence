@@ -92,7 +92,7 @@ const updateStatus = (status) => {
 }
 
 const handleGoBack = async () => {
-  layout.addLog('准备返回 Step 2，正在关闭模拟...')
+  layout.addLog('准备返回步骤 2，正在关闭模拟...')
 
   try {
     const envStatusRes = await getEnvStatus({ simulation_id: currentSimulationId.value })
@@ -133,7 +133,7 @@ const handleGoBack = async () => {
 }
 
 const handleNextStep = () => {
-  layout.addLog('进入 Step 4: 报告生成')
+  layout.addLog('进入步骤 4: 报告生成')
 }
 
 // --- Data Logic ---
@@ -202,7 +202,7 @@ const checkExistingReport = async () => {
 }
 
 onMounted(() => {
-  layout.addLog('SimulationRunView 初始化')
+  layout.addLog('模拟运行页面初始化')
   layout.setStepInfo(3, '开始模拟')
   layout.setCurrentPhase(3)
   layout.viewMode.value = 'split'

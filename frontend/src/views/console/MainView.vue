@@ -301,7 +301,7 @@ const syncGraphData = async () => {
       }
     }
   } catch (err) {
-    console.warn('Graph sync error:', err)
+    console.warn('图谱同步错误:', err)
   }
 }
 
