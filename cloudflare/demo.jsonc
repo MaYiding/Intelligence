@@ -1,0 +1,15 @@
+{
+  "name": "intelligence-demo",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "demo.intelligence.oracleproto.com", "custom_domain": true },
+    { "pattern": "www.demo.intelligence.oracleproto.com", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "../frontend/dist-demo",
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
+}
