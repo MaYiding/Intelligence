@@ -8,6 +8,7 @@ case "${1:-}" in
 esac
 npm ci --no-audit --no-fund
 npm test
+node --test ../cloudflare/worker.test.mjs
 npm run "$script"
 # Cloudflare serves the console routes directly. Never turn missing assets or APIs into HTML.
 rm -f "$target/404.html"
