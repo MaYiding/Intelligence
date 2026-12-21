@@ -12,7 +12,6 @@ npm run "$script"
 # Cloudflare serves the console routes directly. Never turn missing assets or APIs into HTML.
 rm -f "$target/404.html"
 if [[ "$target" == dist-demo ]]; then
-  printf '%s\n' '/ /index.html 200' '/console /index.html 200' '/console/* /index.html 200' > "$target/_redirects"
   for bundle in graph trace review evidence; do
     test -s "$(echo "$target"/assets/"$bundle".json-*.gz)"
   done

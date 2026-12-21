@@ -2,6 +2,7 @@
   "name": "intelligence-demo",
   "compatibility_date": "2026-06-01",
   "workers_dev": false,
+  "main": "demo.mjs",
   "preview_urls": false,
   "routes": [
     { "pattern": "demo.intelligence.oracleproto.com", "custom_domain": true },
@@ -9,7 +10,6 @@
   ],
   "assets": {
     "directory": "../frontend/dist-demo",
-    "html_handling": "none",
-    "not_found_handling": "none"
+    "binding": "ASSETS"
   }
 }
