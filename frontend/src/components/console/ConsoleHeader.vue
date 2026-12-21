@@ -1,10 +1,11 @@
 <template>
   <header class="app-header">
     <div class="header-left">
-      <button class="back-btn" @click="$emit('back')" title="返回项目列表">
+      <button class="back-btn" @click="$emit('back')" title="返回项目列表" aria-label="返回项目列表">
         ←
       </button>
       <Logo to="/" dark />
+      <span class="mode-label">{{ apiMode === 'live' ? '真实运行' : 'Mock 演示' }}</span>
     </div>
 
     <div class="header-center">
@@ -14,6 +15,7 @@
           :key="mode"
           class="switch-btn"
           :class="{ active: viewMode === mode }"
+          :aria-pressed="viewMode === mode"
           @click="$emit('update:viewMode', mode)"
         >
           {{ { graph: '图谱', split: '双栏', workbench: '工作台' }[mode] }}
@@ -23,7 +25,7 @@
 
     <div class="header-right">
       <div class="workflow-step">
-        <span class="step-num">Step {{ currentStep }}/5</span>
+        <span class="step-num">{{ currentStep }}/5</span>
         <span class="step-name">{{ stepName }}</span>
       </div>
       <div class="step-divider"></div>
@@ -31,24 +33,13 @@
         <span class="dot"></span>
         {{ statusText }}
       </span>
-      <div class="step-divider"></div>
-      <a
-        href="https://github.com/666ghj/MiroFish"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="github-btn"
-      >
-        <svg class="github-icon" viewBox="0 0 24 24" fill="currentColor">
-          <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
-        </svg>
-        代码仓库
-      </a>
     </div>
   </header>
 </template>
 
 <script setup>
 import Logo from '../common/Logo.vue'
+import { apiMode } from '@/api'
 
 defineProps({
   currentStep: {
@@ -93,6 +84,13 @@ defineEmits(['back', 'update:viewMode'])
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.mode-label {
+  color: #50565d;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .back-btn {
@@ -221,6 +219,24 @@ defineEmits(['back', 'update:viewMode'])
 .github-icon {
   width: 16px;
   height: 16px;
+}
+
+@media (max-width: 720px) {
+  .app-header { height:auto; min-height:54px; flex-wrap:wrap; gap:6px; padding:7px 10px; flex-shrink:0; }
+  .header-center { position: static; transform: none; order: 3; width: 100%; display: flex; justify-content: center; }
+  .header-left, .header-right, .workflow-step, .status-indicator { gap:5px; }
+  .header-left :deep(.logo) { font-size:17px; letter-spacing:0; }
+  .workflow-step { font-size:12px; }
+  .mode-label, .status-indicator { font-size:11px; }
+  .back-btn { width:28px; height:28px; }
+  .header-right .step-divider, .header-right .github-btn { display: none; }
+  .view-switcher { width:100%; padding:3px; }
+  .switch-btn { flex:1; padding:5px; }
+}
+@media (max-width: 470px) {
+  .header-right { margin-left:auto; }
+  .mode-label { font-size:10px; }
+  .step-name { white-space:nowrap; }
 }
 
 </style>

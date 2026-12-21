@@ -18,7 +18,7 @@ let implPromise = null
 
 function loadImpl() {
   if (!implPromise) {
-    implPromise = mode === 'live' ? import('./live') : import('./mock')
+    implPromise = import('@console-api')
   }
   return implPromise
 }
@@ -39,6 +39,12 @@ export const getTaskStatus = wrap('getTaskStatus')
 export const getGraphData = wrap('getGraphData')
 export const getSimulationGraphData = wrap('getSimulationGraphData')
 export const getProject = wrap('getProject')
+export const createIntelligenceProject = wrap('createIntelligenceProject')
+export const appendProjectDocuments = wrap('appendProjectDocuments')
+export const listProjects = wrap('listProjects')
+export const getProcessingTrace = wrap('getProcessingTrace')
+export const getArchiveReview = wrap('getArchiveReview')
+export const getEvidence = wrap('getEvidence')
 
 // ---- 模拟 ----
 export const createSimulation = wrap('createSimulation')
@@ -51,6 +57,8 @@ export const getSimulationConfig = wrap('getSimulationConfig')
 export const getSimulationConfigRealtime = wrap('getSimulationConfigRealtime')
 export const listSimulations = wrap('listSimulations')
 export const startSimulation = wrap('startSimulation')
+export const setReplaySpeed = wrap('setReplaySpeed')
+export const setReplayVisible = wrap('setReplayVisible')
 export const loadCompletedState = wrap('loadCompletedState')
 export const stopSimulation = wrap('stopSimulation')
 export const getRunStatus = wrap('getRunStatus')
@@ -71,3 +79,4 @@ export const getAgentLog = wrap('getAgentLog')
 export const getConsoleLog = wrap('getConsoleLog')
 export const getReport = wrap('getReport')
 export const chatWithReport = wrap('chatWithReport')
+export const getDemoQuestions = wrap('getDemoQuestions')

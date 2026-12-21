@@ -81,7 +81,7 @@ def upload_documents(filename: str, raw: bytes) -> list[dict]:
     filename = Path(filename).name
     suffix = Path(filename).suffix.lower()
     if not raw or len(raw) > MAX_FILE_BYTES:
-        raise ValueError(f'{filename} 为空或超过 10 MB')
+        raise ValueError(f'文件为空或超过 {MAX_FILE_BYTES // (1024 * 1024)} MB')
     if suffix == '.pdf':
         from pypdf import PdfReader
 

@@ -22,25 +22,13 @@
               <span class="stat-value mono">{{ runStatus.twitter_current_round || 0 }}<span class="stat-total">/{{ runStatus.total_rounds || maxRounds || '-' }}</span></span>
             </span>
             <span class="stat">
-              <span class="stat-label">耗时</span>
-              <span class="stat-value mono">{{ twitter耗时Time }}</span>
+              <span class="stat-label">模拟时间</span>
+              <span class="stat-value mono">{{ twitterElapsedTime }}</span>
             </span>
             <span class="stat">
-              <span class="stat-label">动作数</span>
+              <span class="stat-label">发言数</span>
               <span class="stat-value mono">{{ runStatus.twitter_actions_count || 0 }}</span>
             </span>
-          </div>
-          <!-- 可用动作提示 -->
-          <div class="actions-tooltip">
-            <div class="tooltip-title">可用动作</div>
-            <div class="tooltip-actions">
-              <span class="tooltip-action">发帖</span>
-              <span class="tooltip-action">点赞</span>
-              <span class="tooltip-action">转发</span>
-              <span class="tooltip-action">引用</span>
-              <span class="tooltip-action">关注</span>
-              <span class="tooltip-action">闲置</span>
-            </div>
           </div>
         </div>
         
@@ -63,34 +51,25 @@
               <span class="stat-value mono">{{ runStatus.reddit_current_round || 0 }}<span class="stat-total">/{{ runStatus.total_rounds || maxRounds || '-' }}</span></span>
             </span>
             <span class="stat">
-              <span class="stat-label">耗时</span>
-              <span class="stat-value mono">{{ reddit耗时Time }}</span>
+              <span class="stat-label">模拟时间</span>
+              <span class="stat-value mono">{{ redditElapsedTime }}</span>
             </span>
             <span class="stat">
-              <span class="stat-label">动作数</span>
+              <span class="stat-label">发言数</span>
               <span class="stat-value mono">{{ runStatus.reddit_actions_count || 0 }}</span>
             </span>
-          </div>
-          <!-- 可用动作提示 -->
-          <div class="actions-tooltip">
-            <div class="tooltip-title">可用动作</div>
-            <div class="tooltip-actions">
-              <span class="tooltip-action">发帖</span>
-              <span class="tooltip-action">评论</span>
-              <span class="tooltip-action">点赞</span>
-              <span class="tooltip-action">踩</span>
-              <span class="tooltip-action">搜索</span>
-              <span class="tooltip-action">趋势</span>
-              <span class="tooltip-action">关注</span>
-              <span class="tooltip-action">屏蔽</span>
-              <span class="tooltip-action">刷新</span>
-              <span class="tooltip-action">闲置</span>
-            </div>
           </div>
         </div>
       </div>
 
       <div class="action-controls">
+        <button v-if="runStatus.runner_status === 'running'" class="action-btn-mini"
+          :disabled="isStopping" @click="handleStopSimulation">{{ isLive ? '停止模拟' : '暂停回放' }}</button>
+        <button v-if="['stopped', 'failed', 'ready'].includes(runStatus.runner_status)"
+          class="action-btn-mini" :disabled="isStarting" @click="doStartSimulation">{{ runStatus.runner_status === 'ready' ? (isLive ? '开始模拟' : '开始回放') : isLive ? '继续模拟' : '继续回放' }}</button>
+        <button v-if="!isLive && !archivedDemo && phase!==2" class="action-btn-mini" title="切换回放速度" @click="changeSpeed">{{ runStatus.speed || 1 }}×</button>
+        <button v-if="!isLive && !archivedDemo && phase!==2" class="action-btn-mini" @click="finishDemo">跳到完成</button>
+        <button v-if="!isLive && !archivedDemo && phase===2" class="action-btn-mini" @click="doStartSimulation">↻ 重播</button>
         <!-- 双按钮布局：已有报告时显示 -->
         <div v-if="existingReportId && phase === 2" class="action-btn-group">
           <button
@@ -99,7 +78,7 @@
           >
             查看已有报告 →
           </button>
-          <button
+          <button v-if="isLive"
             class="action-btn-mini"
             :disabled="isGeneratingReport"
             @click="handleNextStep"
@@ -114,237 +93,111 @@
         <button
           v-else
           class="action-btn primary"
-          :disabled="phase !== 2 || isGeneratingReport"
+          :disabled="phase !== 2 || isGeneratingReport || !allActions.length"
           @click="handleNextStep"
         >
           <span v-if="isGeneratingReport" class="loading-spinner-small"></span>
-          {{ isGeneratingReport ? '启动中...' : '开始生成结果报告' }}
+          {{ isGeneratingReport ? '正在打开…' : isLive ? '开始生成结果报告' : archivedDemo ? '返回报告' : '回放报告生成' }}
           <span v-if="!isGeneratingReport" class="arrow-icon">→</span>
         </button>
       </div>
     </div>
+    <p v-if="startError" class="simulation-error" role="alert">{{ startError }}
+      <RouterLink v-if="projectData?.preparation && projectData.preparation.status !== 'completed'"
+        :to="{ name: 'Simulation', params: { simulationId } }">返回推演方案</RouterLink>
+      <button v-else-if="!runStatus.runner_status || phase === 2" type="button" @click="loadExistingSimulation">重新读取</button>
+    </p>
 
+    <div class="source-documents">
+      <RouterLink :to="{name:'Simulation',params:{simulationId}}">← 环境搭建</RouterLink>
+      <button v-for="[key,label] in feedOptions" :key="key" :aria-pressed="feed===key" @click="feed=key">{{ label }}</button>
+      <button v-if="isUserScrolled && phase===1" type="button" @click="forceScrollToBottom">跟随更新 ↓</button>
+    </div>
     <!-- Main Content: Dual Timeline -->
     <div class="main-content-area" ref="scrollContainer">
-      <!-- Timeline Header -->
-      <div class="timeline-header" v-if="allActions.length > 0">
-        <div class="timeline-stats">
-          <span class="total-count">事件总数： <span class="mono">{{ allActions.length }}</span></span>
-          <span class="platform-breakdown">
-            <span class="breakdown-item twitter">
-              <svg class="mini-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
-              <span class="mono">{{ twitterActionsCount }}</span>
-            </span>
-            <span class="breakdown-divider">/</span>
-            <span class="breakdown-item reddit">
-              <svg class="mini-icon" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
-              <span class="mono">{{ redditActionsCount }}</span>
-            </span>
-          </span>
-        </div>
-      </div>
-      
-      <!-- Timeline Feed -->
-      <div class="timeline-feed">
-        <div class="timeline-axis"></div>
-        
-        <TransitionGroup name="timeline-item">
-          <div 
-            v-for="action in chronologicalActions" 
-            :key="action._uniqueId || action.id || `${action.timestamp}-${action.agent_id}`" 
-            class="timeline-item"
-            :class="action.platform"
-          >
-            <div class="timeline-marker">
-              <div class="marker-dot"></div>
-            </div>
-            
-            <div class="timeline-card">
-              <div class="card-header">
-                <div class="agent-info">
-                  <div class="avatar-placeholder">{{ (action.agent_name || 'A')[0] }}</div>
-                  <span class="agent-name">{{ action.agent_name }}</span>
-                </div>
-                
-                <div class="header-meta">
-                  <div class="platform-indicator">
-                    <svg v-if="action.platform === 'twitter'" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
-                    <svg v-else viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
-                  </div>
-                  <div class="action-badge" :class="getActionTypeClass(action.action_type)">
-                    {{ getActionTypeLabel(action.action_type) }}
-                  </div>
-                </div>
-              </div>
-              
-              <div class="card-body">
-                <!-- CREATE_POST: 发布帖子 -->
-                <div v-if="action.action_type === 'CREATE_POST' && action.action_args?.content" class="content-text main-text">
-                  {{ action.action_args.content }}
-                </div>
-
-                <!-- QUOTE_POST: 引用帖子 -->
-                <template v-if="action.action_type === 'QUOTE_POST'">
-                  <div v-if="action.action_args?.quote_content" class="content-text">
-                    {{ action.action_args.quote_content }}
-                  </div>
-                  <div v-if="action.action_args?.original_content" class="quoted-block">
-                    <div class="quote-header">
-                      <svg class="icon-small" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                      <span class="quote-label">@{{ action.action_args.original_author_name || 'User' }}</span>
-                    </div>
-                    <div class="quote-text">
-                      {{ truncateContent(action.action_args.original_content, 150) }}
-                    </div>
-                  </div>
-                </template>
-
-                <!-- REPOST: 转发帖子 -->
-                <template v-if="action.action_type === 'REPOST'">
-                  <div class="repost-info">
-                    <svg class="icon-small" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path></svg>
-                    <span class="repost-label">Reposted from @{{ action.action_args?.original_author_name || 'User' }}</span>
-                  </div>
-                  <div v-if="action.action_args?.original_content" class="repost-content">
-                    {{ truncateContent(action.action_args.original_content, 200) }}
-                  </div>
-                </template>
-
-                <!-- LIKE_POST: 点赞帖子 -->
-                <template v-if="action.action_type === 'LIKE_POST'">
-                  <div class="like-info">
-                    <svg class="icon-small filled" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-                    <span class="like-label">Liked @{{ action.action_args?.post_author_name || 'User' }}'s post</span>
-                  </div>
-                  <div v-if="action.action_args?.post_content" class="liked-content">
-                    "{{ truncateContent(action.action_args.post_content, 120) }}"
-                  </div>
-                </template>
-
-                <!-- DISLIKE_POST: 踩帖子 -->
-                <template v-if="action.action_type === 'DISLIKE_POST'">
-                  <div class="like-info">
-                    <svg class="icon-small" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="10 15 15 20 20 15"></polyline><path d="M20 15v-4a8 8 0 0 0-16 0v4"></path></svg>
-                    <span class="like-label">Disliked @{{ action.action_args?.post_author_name || 'User' }}'s post</span>
-                  </div>
-                  <div v-if="action.action_args?.post_content" class="liked-content">
-                    "{{ truncateContent(action.action_args.post_content, 120) }}"
-                  </div>
-                </template>
-
-                <!-- LIKE_COMMENT: 点赞评论 -->
-                <template v-if="action.action_type === 'LIKE_COMMENT'">
-                  <div class="like-info">
-                    <svg class="icon-small filled" viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>
-                    <span class="like-label">Liked @{{ action.action_args?.comment_author_name || 'User' }}'s comment</span>
-                  </div>
-                  <div v-if="action.action_args?.comment_content" class="liked-content">
-                    "{{ truncateContent(action.action_args.comment_content, 120) }}"
-                  </div>
-                </template>
-
-                <!-- DISLIKE_COMMENT: 踩评论 -->
-                <template v-if="action.action_type === 'DISLIKE_COMMENT'">
-                  <div class="like-info">
-                    <svg class="icon-small" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="10 15 15 20 20 15"></polyline><path d="M20 15v-4a8 8 0 0 0-16 0v4"></path></svg>
-                    <span class="like-label">Disliked @{{ action.action_args?.comment_author_name || 'User' }}'s comment</span>
-                  </div>
-                  <div v-if="action.action_args?.comment_content" class="liked-content">
-                    "{{ truncateContent(action.action_args.comment_content, 120) }}"
-                  </div>
-                </template>
-
-                <!-- CREATE_COMMENT: 发表评论 -->
-                <template v-if="action.action_type === 'CREATE_COMMENT'">
-                  <div v-if="action.action_args?.content" class="content-text">
-                    {{ action.action_args.content }}
-                  </div>
-                  <div v-if="action.action_args?.post_id" class="comment-context">
-                    <svg class="icon-small" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
-                    <span>Reply to post #{{ action.action_args.post_id }}</span>
-                  </div>
-                </template>
-
-                <!-- SEARCH_POSTS: 搜索帖子 -->
-                <template v-if="action.action_type === 'SEARCH_POSTS'">
-                  <div class="search-info">
-                    <svg class="icon-small" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-                    <span class="search-label">搜索问题：</span>
-                    <span class="search-query">"{{ action.action_args?.query || '' }}"</span>
-                  </div>
-                </template>
-
-                <!-- FOLLOW: 关注用户 -->
-                <template v-if="action.action_type === 'FOLLOW'">
-                  <div class="follow-info">
-                    <svg class="icon-small" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg>
-                    <span class="follow-label">Followed @{{ action.action_args?.target_user || action.action_args?.user_id || 'User' }}</span>
-                  </div>
-                </template>
-
-                <!-- UPVOTE / DOWNVOTE -->
-                <template v-if="action.action_type === 'UPVOTE_POST' || action.action_type === 'DOWNVOTE_POST'">
-                  <div class="vote-info">
-                    <svg v-if="action.action_type === 'UPVOTE_POST'" class="icon-small" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"></polyline></svg>
-                    <svg v-else class="icon-small" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"></polyline></svg>
-                    <span class="vote-label">{{ action.action_type === 'UPVOTE_POST' ? 'Upvoted' : 'Downvoted' }} Post</span>
-                  </div>
-                  <div v-if="action.action_args?.post_content" class="voted-content">
-                    "{{ truncateContent(action.action_args.post_content, 120) }}"
-                  </div>
-                </template>
-
-                <!-- DO_NOTHING: 无操作（静默） -->
-                <template v-if="action.action_type === 'DO_NOTHING'">
-                  <div class="idle-info">
-                    <svg class="icon-small" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                    <span class="idle-label">动作已跳过</span>
-                  </div>
-                </template>
-
-                <!-- 通用回退：未知类型或有 content 但未被上述处理 -->
-                <div v-if="!['CREATE_POST', 'QUOTE_POST', 'REPOST', 'LIKE_POST', 'DISLIKE_POST', 'LIKE_COMMENT', 'DISLIKE_COMMENT', 'CREATE_COMMENT', 'SEARCH_POSTS', 'FOLLOW', 'UPVOTE_POST', 'DOWNVOTE_POST', 'DO_NOTHING'].includes(action.action_type) && action.action_args?.content" class="content-text">
-                  {{ action.action_args.content }}
-                </div>
-              </div>
-
-              <div class="card-footer">
-                <span class="time-tag">R{{ action.round_num }} • {{ formatActionTime(action.timestamp) }}</span>
-                <!-- Platform tag removed as it is in header now -->
-              </div>
-            </div>
+      <HistoryNotice :simulation="projectData" />
+      <details v-if="sourceIds.length" class="seed-sources">
+        <summary>初始报道 · {{ sourceIds.length }} 条</summary>
+        <details v-for="id in sourceIds" :key="id" class="initial-post">
+          <summary>{{ articles[id]?.title || '正在读取报道…' }}</summary>
+          <template v-if="articles[id]">
+            <small>{{ articles[id].source }} · {{ articles[id].published_at?.slice(0,10) }}</small>
+            <p>{{ articles[id].quote }}</p>
+            <a v-if="/^https?:\/\//i.test(articles[id].url || '')" :href="articles[id].url" target="_blank" rel="noopener noreferrer">打开原始报道 ↗</a>
+          </template>
+        </details>
+      </details>
+      <div class="timeline-feed" :class="{ compact: feed!=='all' }">
+        <article v-for="action in chronologicalActions" :key="action.id" class="timeline-item"
+          :class="[action.platform, { 'is-source': action.action_type==='SOURCE_ARTICLE' }]"
+          :data-agent="action.agent_id" :data-round="action.round">
+          <div v-if="action.action_type==='SOURCE_ARTICLE'" class="timeline-card article-card">
+            <header class="story-head">
+              <span class="publisher-avatar" aria-hidden="true">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+                  <path d="M5 4h15v15a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8h2m2-4v15a2 2 0 0 1-2 2M10 8h7M10 12h7M10 16h4" />
+                </svg>
+              </span>
+              <strong>{{ action.source }}</strong>
+              <span class="post-kind">机构原文</span>
+              <span class="channel" :class="action.platform">{{ channelName(action.platform) }}</span>
+            </header>
+            <details>
+              <summary>{{ action.title }}</summary>
+              <p>{{ action.quote }}</p>
+              <a v-if="/^https?:\/\//i.test(action.url || '')" :href="action.url" target="_blank" rel="noreferrer noopener">打开原始报道 ↗</a>
+            </details>
+            <footer class="card-footer"><span>{{ action.published_at?.slice(0,10) }} 发布</span><span>第 {{ action.round }} 轮引入</span></footer>
           </div>
-        </TransitionGroup>
+          <div v-else class="timeline-card">
+            <header class="story-head">
+              <div class="avatar-placeholder">{{ action.agent_name?.[0] }}</div>
+              <div class="speaker"><strong>{{ action.agent_name }}</strong><small>{{ action.profession }}</small></div>
+              <span class="channel" :class="action.platform">{{ channelName(action.platform) }}</span>
+            </header>
+            <button v-if="action.reply_name" class="reply-link" type="button" @click="showParent(action)">回复 {{ action.reply_name }} ↗</button>
+            <div class="card-body">
+              <EvidenceReferences :graph-id="graphData?.graph_id" :ids="action.citations" inline-only>
+                <div class="content-text main-text" v-html="renderMarkdown(displayStatement(action), { labels:action.citations?.map(()=>'原文') })"></div>
+              </EvidenceReferences>
+            </div>
+            <footer class="card-footer">
+              <span>模拟发言 · 第 {{ action.round }} 轮</span>
+              <time>{{ action.simulated_time || formatActionTime(action.timestamp) }}</time>
+            </footer>
+          </div>
+        </article>
 
-        <div v-if="allActions.length === 0" class="waiting-state">
+        <div v-if="mixed.length === 0 && !startError" class="waiting-state">
           <div class="pulse-ring"></div>
-          <span>等待智能体行动…</span>
+          <span>{{ runStatus.runner_status === 'stopped' ? (isLive ? '已停止，继续后将显示发言' : '已暂停，继续回放后将显示发言') : runStatus.runner_status === 'ready' ? (isLive ? '点击开始模拟查看发言' : '点击开始回放查看发言') : '等待角色发言…' }}</span>
         </div>
       </div>
     </div>
 
     <!-- Bottom Info / Logs -->
-    <div class="system-logs">
-      <div class="log-header">
-        <span class="log-title">模拟监控</span>
-        <span class="log-id">{{ simulationId || 'NO_SIMULATION' }}</span>
-      </div>
+    <details class="system-logs" open>
+      <summary>{{ isLive ? '模拟监控' : '回放日志' }}</summary>
       <div class="log-content" ref="logContentRef">
         <div class="log-line" v-for="(log, idx) in systemLogs" :key="idx">
           <span class="log-time">{{ log.time }}</span>
           <span class="log-msg">{{ log.msg }}</span>
         </div>
       </div>
-    </div>
+    </details>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { startSimulation, stopSimulation, getRunStatus, getRunStatusDetail, loadCompletedState, generateReport } from '@/api'
+import { apiMode, getEvidence, loadCompletedState, setReplaySpeed, setReplayVisible, startSimulation, stopSimulation, getRunStatus, getRunStatusDetail, generateReport } from '@/api'
 import { useAutoScroll } from '../../utils/useAutoScroll'
 import { usePolling } from '../../utils/usePolling'
+import { renderMarkdown } from '../../utils/markdown'
+import { discussionFeed } from '../../utils/timeline'
+import EvidenceReferences from './EvidenceReferences.vue'
+import HistoryNotice from './HistoryNotice.vue'
 
 const props = defineProps({
   simulationId: String,
@@ -363,10 +216,12 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['go-back', 'next-step', 'add-log', 'update-status', 'sim-progress'])
+const emit = defineEmits(['add-log', 'update-status', 'focus-evidence'])
 
 const router = useRouter()
 const route = useRoute()
+const isLive = apiMode === 'live'
+const archivedDemo = !isLive && props.action === 'archive'
 
 // State
 const isGeneratingReport = ref(false)
@@ -376,44 +231,83 @@ const isStopping = ref(false)
 const startError = ref(null)
 const runStatus = ref({})
 const allActions = ref([]) // 所有动作（增量累积）
+const sourceIds = ref([])
 const actionIds = ref(new Set()) // 用于去重的动作ID集合
 
 // Auto-scroll composables
-const { containerRef: scrollContainer, scrollToBottom: scrollMainToBottom } = useAutoScroll()
+const { containerRef: scrollContainer, scrollToBottom: scrollMainToBottom, forceScrollToBottom, isUserScrolled } = useAutoScroll()
 const { containerRef: logContentRef, scrollToBottom: scrollLogToBottom } = useAutoScroll()
 
 // Computed
-// 按时间顺序显示动作（最新的在最后面，即底部）
-const chronologicalActions = computed(() => {
-  return allActions.value
-})
+function displayStatement(action) {
+  return action.action_args.content.replace(/\[?(seg_[0-9a-f]+)\]?/g, (_, id) => {
+    const index = action.citations?.indexOf(id) ?? -1
+    return index < 0 ? '〔原文编号不完整〕' : '〔证据 ' + (index + 1) + '〕'
+  })
+}
 
-// 各平台动作计数
-const twitterActionsCount = computed(() => {
-  return allActions.value.filter(a => a.platform === 'twitter').length
+const feed = ref('all')
+const articles = ref({})
+const requested = new Set()
+const channelName = key => key === 'twitter' ? '资讯广场' : '话题社区'
+const publications = ref([])
+const replayTimeline = ref(null)
+const mixed = computed(() => {
+  if (replayTimeline.value) return replayTimeline.value
+  const sources = publications.value.length ? publications.value :
+    Object.entries(articles.value).map(([key, item]) => ({ ...item, evidence_id:key, content:item.quote, platform:null }))
+  return discussionFeed(allActions.value, sources)
 })
-
-const redditActionsCount = computed(() => {
-  return allActions.value.filter(a => a.platform === 'reddit').length
-})
-
+const articleActions = computed(() => mixed.value.filter(action => action.action_type === 'SOURCE_ARTICLE'))
+const roleActions = computed(() => allActions.value)
+const feedOptions = computed(() => [['all','全部 ' + mixed.value.length],['articles','机构原文 ' + articleActions.value.length],['roles','模拟发言 ' + roleActions.value.length]])
+const chronologicalActions = computed(() => feed.value === 'articles' ? articleActions.value :
+  feed.value === 'roles' ? roleActions.value : mixed.value)
+function showParent(action) {
+  const item = [...scrollContainer.value.querySelectorAll('[data-agent]')].find(n => n.dataset.agent === action.reply_to)
+  if (!item) return
+  item.scrollIntoView({ block:'center', behavior:'smooth' })
+  item.querySelector('.timeline-card')?.animate([{background:'#fff1dd'},{background:'#fff'}], {duration:1800})
+}
+watch(feed, () => { if (scrollContainer.value) scrollContainer.value.scrollTop = 0 })
+async function changeSpeed() {
+  const current = runStatus.value.speed || 1
+  const result = await setReplaySpeed(current === 1 ? 2 : current === 2 ? 4 : 1)
+  if (result.success) runStatus.value = result.data
+}
+async function loadArticles() {
+  const graph = props.graphData?.graph_id
+  if (!graph) return
+  const keys = [...new Set([...sourceIds.value, ...allActions.value.flatMap(a => a.citations || [])])]
+  // Read each quotation only once, without assigning any simulated opinion to a publisher.
+  for (const id of keys) {
+    if (!mounted || requested.has(id) || articles.value[id]) continue
+    requested.add(id)
+    const response = await getEvidence(graph, id)
+    if (!mounted) return
+    if (response.success) articles.value[id] = { ...response.data, action_type:'SOURCE_ARTICLE', platform:'article' }
+    else requested.delete(id)
+  }
+}
+let mounted = true
+watch([() => props.graphData?.graph_id, () => allActions.value.length, () => sourceIds.value.length], loadArticles)
 // 格式化模拟流逝时间（根据轮次和每轮分钟数计算）
 const formatElapsedTime = (currentRound) => {
-  if (!currentRound || currentRound <= 0) return '0h 0m'
-  const totalMinutes = currentRound * props.minutesPerRound
+  if (!currentRound || currentRound <= 0) return '0 分钟'
+  const totalMinutes = Math.round(currentRound * props.minutesPerRound)
   const hours = Math.floor(totalMinutes / 60)
   const minutes = totalMinutes % 60
-  return `${hours}h ${minutes}m`
+  return [hours && hours + ' 小时', minutes && minutes + ' 分钟'].filter(Boolean).join(' ')
 }
 
 // Twitter平台的模拟流逝时间
 const twitterElapsedTime = computed(() => {
-  return formatElapsedTime(runStatus.value.twitter_current_round || 0)
+  return roleActions.value.findLast(a => a.platform === 'twitter')?.simulated_time || formatElapsedTime(runStatus.value.twitter_current_round || 0)
 })
 
 // Reddit平台的模拟流逝时间
 const redditElapsedTime = computed(() => {
-  return formatElapsedTime(runStatus.value.reddit_current_round || 0)
+  return roleActions.value.findLast(a => a.platform === 'reddit')?.simulated_time || formatElapsedTime(runStatus.value.reddit_current_round || 0)
 })
 
 // Methods
@@ -426,6 +320,12 @@ const resetAllState = () => {
   phase.value = 0
   runStatus.value = {}
   allActions.value = []
+  sourceIds.value = []
+  articles.value = {}
+  publications.value = []
+  replayTimeline.value = null
+  requested.clear()
+  feed.value = 'all'
   actionIds.value = new Set()
   prevTwitterRound.value = 0
   prevRedditRound.value = 0
@@ -437,24 +337,26 @@ const resetAllState = () => {
 
 // 启动模拟
 const doStartSimulation = async () => {
+  if (archivedDemo) {
+    router.push({ name: 'Report', params: { reportId: 'demo_company_ai_report' } })
+    return
+  }
   if (!props.simulationId) {
-    addLog('错误：缺少 simulationId')
+    addLog('无法找到当前推演')
     return
   }
   
   // 先重置所有状态，确保不会受到上一次模拟的影响
-  resetAllState()
-  
+  if (runStatus.value.runner_status !== 'stopped') resetAllState()
+
   isStarting.value = true
   startError.value = null
-  addLog('正在启动双平台并行模拟...')
+  addLog(isLive ? '正在启动基于原文证据的角色推演…' : '正在回放案例发言…')
   emit('update-status', 'processing')
   
   try {
     const params = {
       simulation_id: props.simulationId,
-      platform: 'parallel',
-      enable_graph_memory_update: true  // 开启动态图谱更新
     }
     
     if (props.maxRounds) {
@@ -462,13 +364,11 @@ const doStartSimulation = async () => {
       addLog(`设置最大模拟轮数: ${props.maxRounds}`)
     }
     
-    addLog('已开启动态图谱更新模式')
     
     const res = await startSimulation(params)
     
     if (res.success && res.data) {
-      addLog('✓ 模拟引擎启动成功')
-      addLog(`  ├─ PID: ${res.data.process_pid || '-'}`)
+      addLog(isLive ? '推演已启动' : '案例回放已启动')
       
       phase.value = 1
       runStatus.value = res.data
@@ -476,8 +376,7 @@ const doStartSimulation = async () => {
       // 模拟已启动，将 URL 参数替换为 action=view，防止刷新页面时重复启动
       router.replace({ query: { ...route.query, action: 'view' } })
 
-      startStatusPolling()
-      startDetailPolling()
+      await loadExistingSimulation()
     } else {
       startError.value = res.error || '✗ 启动失败'
       addLog(`✗ 启动失败: ${res.error || '未知错误'}`)
@@ -503,79 +402,87 @@ const doStartSimulation = async () => {
 const loadExistingSimulation = async () => {
   if (!props.simulationId) return
 
-  addLog('加载现有模拟状态...')
+  startError.value = ''
+  addLog(isLive ? '读取模拟状态…' : '读取回放进度…')
 
   try {
-    const res = await getRunStatus(props.simulationId)
+    const res = await getRunStatus(props.simulationId, archivedDemo)
     if (res.success && res.data) {
-      runStatus.value = res.data
-
-      // 判断模拟状态
-      if (res.data.twitter_running || res.data.reddit_running) {
-        addLog('模拟正在运行，恢复监控...')
-        phase.value = 1
+      const data = res.data
+      if (applyRunStatus(data)) {
         startStatusPolling()
         startDetailPolling()
-        emit('update-status', 'processing')
-      } else if (res.data.twitter_completed || res.data.reddit_completed ||
-                 res.data.twitter_current_round > 0 || res.data.reddit_current_round > 0) {
-        addLog('✓ 模拟已完成')
-        phase.value = 2
-        emit('update-status', 'completed')
-      } else if (res.data.runner_status === 'idle') {
-        // action=view 但 mock 未启动过，直接加载已完成的真实数据
-        addLog('加载模拟结果...')
-        loadCompletedState()
-        const statusRes = await getRunStatus(props.simulationId)
-        if (statusRes.success) runStatus.value = statusRes.data
-        addLog('✓ 模拟已完成')
-        phase.value = 2
-        emit('update-status', 'completed')
-      } else {
-        addLog('未找到模拟数据')
-        phase.value = 0
       }
 
       // 加载动作数据
       await fetchRunStatusDetail()
     } else {
-      addLog('未找到模拟状态数据')
-      phase.value = 0
+      startError.value = res.error || '未找到模拟状态数据'
+      emit('update-status', 'error')
     }
   } catch (err) {
-    addLog(`加载状态失败: ${err.message}`)
+    startError.value = `加载状态失败：${err.message}`
+    emit('update-status', 'error')
   }
 }
 
 // 停止模拟
+async function finishDemo() {
+  if (isLive || archivedDemo) return
+  await loadCompletedState()
+  await loadExistingSimulation()
+}
 const handleStopSimulation = async () => {
   if (!props.simulationId) return
   
   isStopping.value = true
-  addLog('正在停止模拟...')
+  addLog(isLive ? '正在停止模拟…' : '正在暂停回放…')
   
   try {
     const res = await stopSimulation({ simulation_id: props.simulationId })
     
     if (res.success) {
-      addLog('✓ 模拟已停止')
-      phase.value = 2
-      stopPolling()
-      emit('update-status', 'completed')
+      await fetchRunStatus()
     } else {
-      addLog(`停止失败: ${res.error || '未知错误'}`)
+      startError.value = res.error || '停止失败，请重试'
+      addLog(startError.value)
     }
   } catch (err) {
-    addLog(`停止异常: ${err.message}`)
+    startError.value = err.message || '停止失败，请重试'
+    addLog(startError.value)
   } finally {
     isStopping.value = false
   }
 }
 
 // 轮询状态 (sequential: waits for previous request before scheduling next)
-const { start: startStatusPolling, stop: stopStatusPolling } = usePolling(() => fetchRunStatus(), 2000)
-const { start: startDetailPolling, stop: stopDetailPolling } = usePolling(() => fetchRunStatusDetail(), 3000)
+const { start: startStatusPolling, stop: stopStatusPolling } = usePolling(() => fetchRunStatus(), isLive ? 1000 : 210)
+const { start: startDetailPolling, stop: stopDetailPolling } = usePolling(() => fetchRunStatusDetail(), isLive ? 1100 : 210)
 const stopPolling = () => { stopStatusPolling(); stopDetailPolling() }
+
+const applyRunStatus = (data) => {
+  runStatus.value = data
+  const status = data.runner_status
+  if (status === 'running' || status === 'stopping') {
+    phase.value = 1
+    emit('update-status', status === 'stopping' ? 'stopping' : 'processing')
+    return true
+  }
+
+  stopPolling()
+  phase.value = status === 'completed' ? 2 : 0
+  if (status === 'failed') {
+    startError.value = data.error || '模拟执行失败'
+    addLog(startError.value)
+  } else if (status === 'stopped') {
+    addLog(isLive ? '模拟已停止，已有发言可继续查看' : '回放已暂停，已有发言可继续查看')
+  } else if (status === 'completed') {
+    addLog(isLive ? '✓ 模拟已完成' : '✓ 发言回放完成')
+  }
+  const headerStatus = { failed: 'error', stopped: 'stopped', completed: 'completed' }
+  emit('update-status', headerStatus[status] || 'idle')
+  return false
+}
 
 // 追踪各平台的上一次轮次，用于检测变化并输出日志
 const prevTwitterRound = ref(0)
@@ -585,91 +492,50 @@ const fetchRunStatus = async () => {
   if (!props.simulationId) return
   
   try {
-    const res = await getRunStatus(props.simulationId)
+    const res = await getRunStatus(props.simulationId, archivedDemo)
     
     if (res.success && res.data) {
       const data = res.data
-      
-      runStatus.value = data
-      
+      startError.value = ''
       // 分别检测各平台的轮次变化并输出日志
       if (data.twitter_current_round > prevTwitterRound.value) {
-        addLog(`[Plaza] R${data.twitter_current_round}/${data.total_rounds} | T:${data.twitter_simulated_hours || 0}h | A:${data.twitter_actions_count}`)
+        addLog(`[资讯广场] 轮次 ${data.twitter_current_round}/${data.total_rounds} | 发言 ${data.twitter_actions_count}`)
         prevTwitterRound.value = data.twitter_current_round
       }
       
       if (data.reddit_current_round > prevRedditRound.value) {
-        addLog(`[Community] R${data.reddit_current_round}/${data.total_rounds} | T:${data.reddit_simulated_hours || 0}h | A:${data.reddit_actions_count}`)
+        addLog(`[话题社区] 轮次 ${data.reddit_current_round}/${data.total_rounds} | 发言 ${data.reddit_actions_count}`)
         prevRedditRound.value = data.reddit_current_round
       }
       
-      // 发送模拟进度给父组件（用于同步图谱更新）
-      const totalRoundsForProgress = data.total_rounds || props.maxRounds || 30
-      const avgRound = Math.max(data.twitter_current_round || 0, data.reddit_current_round || 0)
-      const simProgress = Math.min(Math.round((avgRound / totalRoundsForProgress) * 100), 100)
-      emit('sim-progress', simProgress)
-
-      // 检测模拟是否已完成（通过 runner_status 或平台完成状态判断）
-      const isCompleted = data.runner_status === 'completed' || data.runner_status === 'stopped'
-      
-      // 额外检查：如果后端还没来得及更新 runner_status，但平台已经报告完成
-      // 通过检测 twitter_completed 和 reddit_completed 状态判断
-      const platformsCompleted = checkPlatformsCompleted(data)
-      
-      if (isCompleted || platformsCompleted) {
-        if (platformsCompleted && !isCompleted) {
-          addLog('✓ 检测到所有平台模拟已结束')
-        }
-        addLog('✓ 模拟已完成')
-        phase.value = 2
-        stopPolling()
-        emit('update-status', 'completed')
-      }
+      if (!applyRunStatus(data)) await fetchRunStatusDetail()
+    } else {
+      throw new Error(res.error || '无法读取模拟状态')
     }
   } catch (err) {
-    console.warn('获取运行状态失败:', err)
+    startError.value = err.message + '，正在重试…'
     throw err
   }
-}
-
-// 检查所有启用的平台是否已完成
-const checkPlatformsCompleted = (data) => {
-  // 如果没有任何平台数据，返回 false
-  if (!data) return false
-
-  const totalRounds = data.total_rounds || props.maxRounds
-
-  // 检查各平台的完成状态（结合 completed 字段和轮数判断）
-  // 如果 completed 为 true，或者当前轮数已达到总轮数，则认为该平台已完成
-  const twitterCompleted = data.twitter_completed === true ||
-    (totalRounds && data.twitter_current_round >= totalRounds)
-  const redditCompleted = data.reddit_completed === true ||
-    (totalRounds && data.reddit_current_round >= totalRounds)
-
-  // 如果至少有一个平台完成了，检查是否所有启用的平台都完成了
-  // 通过 actions_count 判断平台是否被启用（如果 count > 0 或 running 曾为 true）
-  const twitterEnabled = (data.twitter_actions_count > 0) || data.twitter_running || twitterCompleted
-  const redditEnabled = (data.reddit_actions_count > 0) || data.reddit_running || redditCompleted
-
-  // 如果没有任何平台被启用，返回 false
-  if (!twitterEnabled && !redditEnabled) return false
-
-  // 检查所有启用的平台是否都已完成
-  if (twitterEnabled && !twitterCompleted) return false
-  if (redditEnabled && !redditCompleted) return false
-
-  return true
 }
 
 const fetchRunStatusDetail = async () => {
   if (!props.simulationId) return
   
   try {
-    const res = await getRunStatusDetail(props.simulationId)
+    const res = await getRunStatusDetail(props.simulationId, archivedDemo)
     
+    if (!res.success || !res.data) throw new Error(res.error || '读取发言失败')
     if (res.success && res.data) {
       // 使用 all_actions 获取完整的动作列表
       const serverActions = res.data.all_actions || []
+      const timeline = res.data.timeline
+      const advanced = timeline && timeline.length !== replayTimeline.value?.length
+      if (advanced) replayTimeline.value = timeline
+      if (!publications.value.length && res.data.publications?.length) {
+        publications.value = res.data.publications
+        articles.value = Object.fromEntries(publications.value.map(post => [post.evidence_id, { ...post, quote:post.content }]))
+      }
+      if (!sourceIds.value.length) sourceIds.value = res.data.source_ids || []
       
       // 增量添加新动作（去重）
       let newActionsAdded = 0
@@ -687,60 +553,19 @@ const fetchRunStatusDetail = async () => {
         }
       })
       
+      if (newActionsAdded || !allActions.value.length) {
+        emit('focus-evidence', allActions.value.slice(-8).flatMap(item => item.citations || []))
+      }
+
       // 有新动作时平滑滚动到底部（用户上滚时自动暂停）
-      if (newActionsAdded > 0) {
+      if ((advanced || newActionsAdded > 0) && phase.value === 1) {
         nextTick(() => scrollMainToBottom())
       }
     }
   } catch (err) {
-    console.warn('获取详细状态失败:', err)
+    startError.value = err.message
     throw err
   }
-}
-
-// Helpers
-const getActionTypeLabel = (type) => {
-  const labels = {
-    'CREATE_POST': 'POST',
-    'REPOST': 'REPOST',
-    'LIKE_POST': 'LIKE',
-    'CREATE_COMMENT': 'COMMENT',
-    'LIKE_COMMENT': 'LIKE',
-    'DO_NOTHING': 'IDLE',
-    'FOLLOW': 'FOLLOW',
-    'SEARCH_POSTS': 'SEARCH',
-    'QUOTE_POST': 'QUOTE',
-    'DISLIKE_POST': 'DISLIKE',
-    'DISLIKE_COMMENT': 'DISLIKE',
-    'UPVOTE_POST': 'UPVOTE',
-    'DOWNVOTE_POST': 'DOWNVOTE'
-  }
-  return labels[type] || type || 'UNKNOWN'
-}
-
-const getActionTypeClass = (type) => {
-  const classes = {
-    'CREATE_POST': 'badge-post',
-    'REPOST': 'badge-action',
-    'LIKE_POST': 'badge-action',
-    'CREATE_COMMENT': 'badge-comment',
-    'LIKE_COMMENT': 'badge-action',
-    'QUOTE_POST': 'badge-post',
-    'FOLLOW': 'badge-meta',
-    'SEARCH_POSTS': 'badge-meta',
-    'DISLIKE_POST': 'badge-action',
-    'DISLIKE_COMMENT': 'badge-action',
-    'UPVOTE_POST': 'badge-action',
-    'DOWNVOTE_POST': 'badge-action',
-    'DO_NOTHING': 'badge-idle'
-  }
-  return classes[type] || 'badge-default'
-}
-
-const truncateContent = (content, maxLength = 100) => {
-  if (!content) return ''
-  if (content.length > maxLength) return content.substring(0, maxLength) + '...'
-  return content
 }
 
 // 进入已有的报告
@@ -763,8 +588,12 @@ const formatActionTime = (timestamp) => {
 }
 
 const handleNextStep = async () => {
+  if (archivedDemo) {
+    router.push({ name: 'Report', params: { reportId: 'demo_company_ai_report' } })
+    return
+  }
   if (!props.simulationId) {
-    addLog('错误：缺少 simulationId')
+    addLog('无法找到当前推演')
     return
   }
   
@@ -774,25 +603,27 @@ const handleNextStep = async () => {
   }
   
   isGeneratingReport.value = true
-  addLog('正在启动报告生成...')
+  addLog(isLive ? '正在启动报告生成…' : '正在读取报告快照…')
   
   try {
     const res = await generateReport({
       simulation_id: props.simulationId,
-      force_regenerate: true
+      force_regenerate: Boolean(props.existingReportId && isLive)
     })
     
     if (res.success && res.data) {
       const reportId = res.data.report_id
-      addLog(`✓ 报告生成任务已启动: ${reportId}`)
+      addLog(isLive ? '✓ 报告生成任务已启动' : '✓ 报告快照已就绪')
       
       // 跳转到报告页面
-      router.push({ name: 'Report', params: { reportId } })
+      router.push({ name: 'Report', params: { reportId }, query: isLive ? {} : { replay:'1' } })
     } else {
+      startError.value = res.error || '报告生成失败'
       addLog(`✗ 启动报告生成失败: ${res.error || '未知错误'}`)
       isGeneratingReport.value = false
     }
   } catch (err) {
+    startError.value = err.message
     addLog(`✗ 启动报告生成异常: ${err.message}`)
     isGeneratingReport.value = false
   }
@@ -803,10 +634,23 @@ watch(() => props.systemLogs?.length, () => {
   nextTick(() => scrollLogToBottom())
 })
 
-onMounted(() => {
-  addLog('Step3 模拟运行初始化')
+async function visibilityChanged() {
+  if (!mounted) return
+  await setReplayVisible(!document.hidden)
+  if (document.hidden) stopPolling()
+  else if (mounted) await loadExistingSimulation()
+}
+const suspendReplay = () => setReplayVisible(false)
+onMounted(async () => {
+  if (!isLive && !archivedDemo) {
+    document.addEventListener('visibilitychange', visibilityChanged)
+    window.addEventListener('pagehide', suspendReplay)
+    await setReplayVisible(!document.hidden)
+    if (!mounted) return
+  }
+  addLog(isLive ? '初始化推演' : '读取企业推演回放')
   if (props.simulationId) {
-    if (props.action === 'view') {
+    if (props.action !== 'start') {
       // 只查看，不启动新模拟
       loadExistingSimulation()
     } else {
@@ -817,11 +661,52 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  mounted = false
   stopPolling()
+  if (!isLive && !archivedDemo) {
+    document.removeEventListener('visibilitychange', visibilityChanged)
+    window.removeEventListener('pagehide', suspendReplay)
+    suspendReplay()
+  }
 })
 </script>
 
 <style scoped>
+.source-documents {
+  border: 1px solid #dce4e9;
+  border-radius: 7px;
+  background: #f7f9fb;
+  padding: 8px 12px;
+  margin: 12px 16px;
+  font-size: 13px;
+}
+.source-documents { display:flex; gap:5px; align-items:center; flex-wrap:wrap; background:white; border-color:#e5e5e5; }
+.source-documents a { color:#555; margin-right:auto; }
+.source-documents button { padding:4px 7px; border-radius:4px; cursor:pointer; }
+.source-documents button[aria-pressed=true] { color:white; background:#222; }
+.seed-sources { margin:10px 16px; font-size:12px; color:#666; }
+.initial-post { margin:10px 0 0 12px; line-height:1.7; }
+.initial-post p { margin:5px 0; white-space:pre-wrap; }
+.initial-post a { text-decoration:underline; }
+.seed-sources summary,.article-card summary { cursor:pointer; }
+.timeline-item.article { padding:0 5%; }
+.timeline-item.article .article-card { width:100%; margin:0; background:#fafafa; border:1px dashed #ccc; padding:12px 16px; }
+.article-card .card-header { font-size:11px; padding:0 0 6px; margin:0 0 6px; color:#777; }
+.article-card summary { font-size:13px; font-weight:550; }
+.article-card p { font-size:13px; white-space:pre-wrap; margin:8px 0; line-height:1.75; }
+.article-card a { font-size:12px; text-decoration:underline; }
+.timeline-item.article .timeline-marker { display:none; }
+.system-logs .log-content { height:55px; }
+.system-logs .log-header { display:none; }
+.system-logs summary { margin-bottom:6px; }
+.simulation-error :is(button, a) { text-decoration: underline; margin-inline-start: 6px; }
+.simulation-error {
+  margin: 0;
+  padding: 10px 16px;
+  color: #a42d26;
+  background: #fff2ee;
+}
+
 .simulation-panel {
   height: 100%;
   display: flex;
@@ -863,14 +748,14 @@ onUnmounted(() => {
   flex: 1;
   gap: 4px;
   padding: 6px 12px;
-  border-radius: 4px;
-  background: #FAFAFA;
+  border-radius: 10px;
+  background: linear-gradient(135deg,#fff 0%,#fafafa 100%);
   border: 1px solid #EAEAEA;
+  border-top: 3px solid #d2d2d2;
   opacity: 0.7;
   transition: all 0.3s;
   min-width: 140px;
   position: relative;
-  cursor: pointer;
 }
 
 .platform-status.active {
@@ -878,6 +763,11 @@ onUnmounted(() => {
   border-color: #333;
   background: #FFF;
 }
+
+.platform-status.twitter { border-top-color:#ff6b35; }
+.platform-status.reddit { border-top-color:#357493; }
+.platform-status.twitter.active { box-shadow:0 5px 16px rgba(255,107,53,.12); }
+.platform-status.reddit.active { box-shadow:0 5px 16px rgba(53,116,147,.12); }
 
 .platform-status.completed {
   opacity: 1;
@@ -961,8 +851,8 @@ onUnmounted(() => {
   letter-spacing: 0.05em;
 }
 
-.platform-status.twitter .platform-icon { color: #000; }
-.platform-status.reddit .platform-icon { color: #000; }
+.platform-status.twitter .platform-icon { color: #d65428; }
+.platform-status.reddit .platform-icon { color: #357493; }
 
 .platform-stats {
   display: flex;
@@ -1097,263 +987,36 @@ onUnmounted(() => {
   background: #FFF;
 }
 
-/* Timeline Header */
-.timeline-header {
-  position: sticky;
-  top: 0;
-  background: rgba(255, 255, 255, 0.9);
-  backdrop-filter: blur(8px);
-  padding: 12px 24px;
-  border-bottom: 1px solid #EAEAEA;
-  z-index: 5;
-  display: flex;
-  justify-content: center;
-}
-
-.timeline-stats {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  font-size: 11px;
-  color: #666;
-  background: #F5F5F5;
-  padding: 4px 12px;
-  border-radius: 20px;
-}
-
-.total-count {
-  font-weight: 600;
-  color: #333;
-}
-
-.platform-breakdown {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.breakdown-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.breakdown-divider { color: #DDD; }
-.breakdown-item.twitter { color: #000; }
-.breakdown-item.reddit { color: #000; }
-
-/* --- Timeline Feed --- */
-.timeline-feed {
-  padding: 24px 0;
-  position: relative;
-  min-height: 100%;
-  max-width: 900px;
-  margin: 0 auto;
-}
-
-.timeline-axis {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  bottom: 0;
-  width: 1px;
-  background: #EAEAEA; /* Cleaner line */
-  transform: translateX(-50%);
-}
-
-.timeline-item {
-  display: flex;
-  justify-content: center;
-  margin-bottom: 32px;
-  position: relative;
-  width: 100%;
-}
-
-.timeline-marker {
-  position: absolute;
-  left: 50%;
-  top: 24px;
-  width: 10px;
-  height: 10px;
-  background: #FFF;
-  border: 1px solid #CCC;
-  border-radius: 50%;
-  transform: translateX(-50%);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.marker-dot {
-  width: 4px;
-  height: 4px;
-  background: #CCC;
-  border-radius: 50%;
-}
-
-.timeline-item.twitter .marker-dot { background: #000; }
-.timeline-item.reddit .marker-dot { background: #000; }
-.timeline-item.twitter .timeline-marker { border-color: #000; }
-.timeline-item.reddit .timeline-marker { border-color: #000; }
-
-/* Card Layout */
-.timeline-card {
-  width: calc(100% - 48px);
-  background: #FFF;
-  border-radius: 2px;
-  padding: 16px 20px;
-  border: 1px solid #EAEAEA;
-  box-shadow: 0 2px 10px rgba(0,0,0,0.02);
-  position: relative;
-  transition: all 0.2s;
-}
-
-.timeline-card:hover {
-  box-shadow: 0 4px 12px rgba(0,0,0,0.05);
-  border-color: #DDD;
-}
-
-/* Left side (Twitter) */
-.timeline-item.twitter {
-  justify-content: flex-start;
-  padding-right: 50%;
-}
-.timeline-item.twitter .timeline-card {
-  margin-left: auto;
-  margin-right: 32px; /* Gap from axis */
-}
-
-/* Right side (Reddit) */
-.timeline-item.reddit {
-  justify-content: flex-end;
-  padding-left: 50%;
-}
-.timeline-item.reddit .timeline-card {
-  margin-right: auto;
-  margin-left: 32px; /* Gap from axis */
-}
-
-/* Card Content Styles */
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 12px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #F5F5F5;
-}
-
-.agent-info {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.avatar-placeholder {
-  width: 24px;
-  height: 24px;
-  background: #000;
-  color: #FFF;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
-.agent-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: #000;
-}
-
-.header-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.platform-indicator {
-  color: #999;
-  display: flex;
-  align-items: center;
-}
-
-.action-badge {
-  font-size: 9px;
-  padding: 2px 6px;
-  border-radius: 2px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  border: 1px solid transparent;
-}
-
-/* Monochromatic Badges */
-.badge-post { background: #F0F0F0; color: #333; border-color: #E0E0E0; }
-.badge-comment { background: #F0F0F0; color: #666; border-color: #E0E0E0; }
-.badge-action { background: #FFF; color: #666; border: 1px solid #E0E0E0; }
-.badge-meta { background: #FAFAFA; color: #999; border: 1px dashed #DDD; }
-.badge-idle { opacity: 0.5; }
-
-.content-text {
-  font-size: 13px;
-  line-height: 1.6;
-  color: #333;
-  margin-bottom: 10px;
-}
-
-.content-text.main-text {
-  font-size: 14px;
-  color: #000;
-}
-
-/* Info Blocks (Quote, Repost, etc) */
-.quoted-block, .repost-content {
-  background: #F9F9F9;
-  border: 1px solid #EEE;
-  padding: 10px 12px;
-  border-radius: 2px;
-  margin-top: 8px;
-  font-size: 12px;
-  color: #555;
-}
-
-.quote-header, .repost-info, .like-info, .search-info, .follow-info, .vote-info, .idle-info, .comment-context {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-  font-size: 11px;
-  color: #666;
-}
-
-.icon-small {
-  color: #999;
-}
-.icon-small.filled {
-  color: #999; /* Keep icons neutral unless highlighted */
-}
-
-.search-query {
-  font-family: 'JetBrains Mono', monospace;
-  background: #F0F0F0;
-  padding: 0 4px;
-  border-radius: 2px;
-}
-
-.card-footer {
-  margin-top: 12px;
-  display: flex;
-  justify-content: flex-end;
-  font-size: 10px;
-  color: #BBB;
-  font-family: 'JetBrains Mono', monospace;
-}
-
+/* Paired posts preserve the original two-channel reading direction. */
+.timeline-feed { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; align-items:start;
+  max-width:1080px; margin:0 auto; padding:10px 16px 30px; position:relative; min-height:180px; }
+.timeline-item { min-width:0; }
+.timeline-item.twitter { grid-column:1; }
+.timeline-item.reddit { grid-column:2; }
+.timeline-card { border:1px solid #e3e5e7; background:#fff; padding:15px; border-radius:10px;
+  box-shadow:0 2px 6px rgba(20,25,30,.025); overflow-wrap:anywhere; }
+.timeline-card:hover { border-color:#c7cbcf; box-shadow:0 4px 12px rgba(20,25,30,.045); }
+.story-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; margin-bottom:12px; }
+.speaker { display:flex; flex-direction:column; gap:3px; flex:1; min-width:70px; }
+.speaker small { color:#6a727a; line-height:1.35; font-size:11px; }
+.avatar-placeholder,.publisher-avatar { display:grid; place-items:center; width:31px; height:31px; font-size:14px; font-weight:600; border-radius:50%; flex:none; }
+.twitter .avatar-placeholder { color:#b44315; background:#fff0e8; }
+.reddit .avatar-placeholder { color:#295e78; background:#e6f1f6; }
+.publisher-avatar { background:#2a2b2d; color:white; border-radius:8px; }
+.channel { display:inline-flex; align-items:center; gap:5px; margin-left:auto; font-size:11px; color:#626970; white-space:nowrap; }
+.channel::before { content:''; width:6px; height:6px; background:#f3733f; border-radius:50%; }
+.channel.reddit::before { background:#4487a6; }
+.post-kind { color:#6a7076; font-size:11px; }
+.article-card { background:#fcfcfb; }
+.article-card summary { color:#16181a; font-weight:600; font-size:14px; line-height:1.65; }
+.article-card p { font-size:13px; line-height:1.75; margin:10px 0; white-space:pre-wrap; }
+.reply-link { background:#f4f5f6; color:#425669; padding:4px 8px; font-size:11px; line-height:1.5; margin:0 0 7px; border-radius:5px; cursor:pointer; }
+.reply-link:hover { background:#e9edf1; }
+.card-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; color:#747b82; font-size:11px; margin-top:14px; }
+.card-footer time { font-family:var(--font-mono); }
+.content-text { font-size:14px; line-height:1.78; color:#262a2f; }
+.content-text :deep(p) { margin:0; }
+.content-text :deep(.inline-reference) { color:#365d79; background:#eef3f6; font-size:11px; }
 /* Waiting State */
 .waiting-state {
   position: absolute;
@@ -1451,5 +1114,39 @@ onUnmounted(() => {
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
   margin-right: 6px;
+}
+
+.simulation-panel { container-type: inline-size; }
+.system-logs { padding: 7px 14px; font-size: 12px; }
+.system-logs summary { cursor: pointer; }
+.stat-label, .stat-total { font-size: 11px; color: #485a62; }
+.main-content-area { min-height:0; background:#fafafa; overflow-anchor:none; }
+.source-documents { margin:0; border:0; border-bottom:1px solid #eee; border-radius:0; padding:10px 16px; font-size:12px; }
+.seed-sources { margin:12px 18px 4px; }
+.status-group { min-width:0; }
+.platform-status { flex:1; }
+.action-controls { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+@container (max-width: 810px) {
+  .control-bar { padding: 10px 12px; }
+  .status-group { flex: 1 0 100%; gap: 6px; }
+  .platform-status { min-width: 0; padding: 6px 8px; }
+  .platform-stats, .action-btn-group { flex-wrap: wrap; gap: 5px; }
+  .timeline-header { padding: 6px 8px; }
+  .action-controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .action-btn { padding: 8px 10px; }
+}
+@container (max-width: 590px) {
+  .timeline-feed { display:flex; flex-direction:column; padding:10px 12px 24px; gap:10px; }
+  .timeline-item { width:96%; }
+  .timeline-item.reddit { align-self:flex-end; }
+  .timeline-card { padding:13px; }
+  .story-head { gap:6px; }
+  .source-documents { padding:8px 10px; }
+  .source-documents a { font-size:11px; }
+  .source-documents button { font-size:11px; padding:4px 5px; }
+}
+@container (max-width: 480px) {
+  .platform-stats .stat:nth-child(2), .action-badge { display: none; }
+  .timeline-card .card-header { padding-bottom: 6px; margin-bottom: 6px; }
 }
 </style>

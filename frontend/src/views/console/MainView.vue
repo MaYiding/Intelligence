@@ -1,7 +1,6 @@
 <template>
   <!-- Step 1: 情报入库 -->
   <Step1GraphBuild
-    v-if="currentStep === 1"
     :currentPhase="currentPhase"
     :projectData="projectData"
     :ontologyProgress="ontologyProgress"
@@ -9,17 +8,9 @@
     :graphData="graphData"
     :systemLogs="systemLogs"
     :existingSimulationId="existingSimulationId"
-    @next-step="handleNextStep"
-  />
-  <!-- Step 2: 环境搭建 -->
-  <Step2EnvSetup
-    v-else-if="currentStep === 2"
-    :projectData="projectData"
-    :graphData="graphData"
-    :systemLogs="systemLogs"
-    @go-back="handleGoBack"
-    @next-step="handleNextStep"
-    @add-log="layout.addLog"
+    :error="error"
+    :submitting="submitting"
+    @run-again="runAgain"
   />
 </template>
 
@@ -27,8 +18,8 @@
 import { ref, computed, onMounted, onUnmounted, watchEffect, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Step1GraphBuild from '../../components/console/Step1GraphBuild.vue'
-import Step2EnvSetup from '../../components/console/Step2EnvSetup.vue'
-import { generateOntology, getProject, buildGraph, getTaskStatus, getGraphData, listSimulations } from '@/api'
+import { apiMode, appendProjectDocuments, createIntelligenceProject, generateOntology, getProject,
+  buildGraph, getTaskStatus, getGraphData, listSimulations } from '@/api'
 import { getPendingUpload, clearPendingUpload } from '../../store/pendingUpload'
 import { setCachedGraphData } from '../../store/graphCache'
 import { usePolling } from '../../utils/usePolling'
@@ -39,14 +30,12 @@ const layout = inject('consoleLayout')
 
 const route = useRoute()
 const router = useRouter()
-
-// Step State
-const currentStep = ref(1)
-const stepNames = ['情报入库', '环境搭建', '开始模拟', '报告生成', '深度互动']
+const isLive = apiMode === 'live'
 
 // Data State
 const currentProjectId = ref(route.params.projectId)
 const loading = ref(false)
+const submitting = ref(false)
 const error = ref('')
 const projectData = ref(null)
 // currentPhase: -1 初始化 / 0 情报处理中 / 1 情报网络构建中 / 2 完成
@@ -66,10 +55,12 @@ const startPollingTask = (taskId) => { stopPolling(); currentTaskId = taskId; st
 
 // 情报处理任务的等待（刷新页面后任务仍在后端运行时用）
 let intelTimer = null
+let mounted = true
 const stopIntelPolling = () => { if (intelTimer) { clearTimeout(intelTimer); intelTimer = null } }
 
 // --- Status sync to layout ---
 watchEffect(() => {
+  if (!isLive && !error.value) return
   const cls = error.value ? 'error' : (currentPhase.value >= 2 ? 'completed' : 'processing')
   let text = '初始化中'
   if (error.value) text = '错误'
@@ -80,34 +71,14 @@ watchEffect(() => {
 })
 
 watchEffect(() => {
-  layout.setCurrentPhase(currentPhase.value)
+  if (isLive) layout.setCurrentPhase(currentPhase.value)
 })
-
-const handleNextStep = (params = {}) => {
-  if (currentStep.value < 5) {
-    currentStep.value++
-    layout.addLog(`进入 Step ${currentStep.value}: ${stepNames[currentStep.value - 1]}`)
-    layout.setStepInfo(currentStep.value, stepNames[currentStep.value - 1])
-
-    if (currentStep.value === 3 && params.maxRounds) {
-      layout.addLog(`自定义模拟轮数: ${params.maxRounds} 轮`)
-    }
-  }
-}
-
-const handleGoBack = () => {
-  if (currentStep.value > 1) {
-    currentStep.value--
-    layout.addLog(`返回 Step ${currentStep.value}: ${stepNames[currentStep.value - 1]}`)
-    layout.setStepInfo(currentStep.value, stepNames[currentStep.value - 1])
-  }
-}
 
 // --- Data Logic ---
 const initProject = async () => {
   layout.addLog('项目视图已初始化')
-  layout.setStepInfo(currentStep.value, stepNames[currentStep.value - 1])
-  layout.viewMode.value = 'split'
+  layout.setStepInfo(1, '情报入库')
+  layout.viewMode.value = matchMedia('(max-width: 720px)').matches && (isLive || route.query.view === 'graph') ? 'graph' : 'split'
 
   if (currentProjectId.value === 'new') {
     await handleNewProject()
@@ -136,6 +107,18 @@ const handleNewProject = async () => {
     formData.append('simulation_requirement', pending.simulationRequirement)
     companies.forEach(slug => formData.append('companies', slug))
 
+    if (isLive) {
+      const res = await createIntelligenceProject(formData)
+      if (!res.success) throw new Error(res.error || '无法创建项目')
+      clearPendingUpload()
+      if (!mounted) return
+      currentProjectId.value = res.data.project_id
+      projectData.value = res.data
+      await router.replace({ name: 'Process', params: { projectId: currentProjectId.value } })
+      await waitForIntel()
+      return
+    }
+
     // 情报处理是后端的一段较长任务，处理期间由 onProgress 回传各子步的状态
     const res = await generateOntology(formData, ({ message, stages }) => {
       ontologyProgress.value = { message: message || '处理中...', stages: stages || null }
@@ -148,7 +131,7 @@ const handleNewProject = async () => {
       router.replace({ name: 'Process', params: { projectId: res.data.project_id } })
       // 各子步的最终结果留在 projectData.intel 里，供 Step 1 面板展示
       ontologyProgress.value = null
-      layout.addLog(`✓ 情报处理完成，项目ID: ${res.data.project_id}`)
+      layout.addLog('✓ 情报处理完成')
       await startBuildGraph()
     } else {
       error.value = res.error || '情报处理失败'
@@ -165,16 +148,20 @@ const handleNewProject = async () => {
 const loadProject = async () => {
   try {
     loading.value = true
-    layout.addLog(`加载项目 ${currentProjectId.value}...`)
+    if (isLive) layout.addLog('正在读取企业资料库…')
     const res = await getProject(currentProjectId.value)
     if (res.success) {
+      if (!mounted) return
       projectData.value = res.data
       updatePhaseByStatus(res.data.status)
-      layout.addLog(`项目已加载，状态: ${res.data.status}`)
+      if (isLive) layout.addLog('已读取资料库和处理记录')
 
       await checkExistingSimulation()
+      if (!mounted) return
 
-      if (res.data.status === 'created' || res.data.status === 'intel_running') {
+      if (res.data.status === 'failed') {
+        error.value = res.data.error || '情报处理失败'
+      } else if (res.data.status === 'created' || res.data.status === 'intel_running') {
         // 情报处理还在后端进行：接着等
         await waitForIntel()
       } else if (res.data.status === 'intel_completed' && !res.data.graph_id) {
@@ -185,7 +172,7 @@ const loadProject = async () => {
       } else if (res.data.status === 'graph_completed' && res.data.graph_id) {
         currentPhase.value = 2
         await layout.loadGraph(res.data.graph_id)
-        layout.addLog('✓ 情报网络加载成功')
+        if (isLive) layout.addLog('✓ 情报网络加载成功')
       }
     } else {
       error.value = res.error
@@ -206,6 +193,7 @@ const waitForIntel = async () => {
 
   const tick = async () => {
     const res = await getProject(currentProjectId.value)
+    if (!mounted) return
     if (!res.success) {
       error.value = res.error
       return
@@ -228,28 +216,50 @@ const waitForIntel = async () => {
     }
 
     ontologyProgress.value = null
-    layout.addLog(`✓ 情报处理完成，项目ID: ${project.project_id}`)
-    if (!project.graph_id) {
-      await startBuildGraph()
-    } else if (project.status === 'graph_building' && project.graph_build_task_id) {
+    layout.addLog('✓ 情报处理完成')
+    if (project.status === 'graph_building' && project.graph_build_task_id) {
       currentPhase.value = 1
       startPollingTask(project.graph_build_task_id)
+    } else if (!project.graph_id) {
+      await startBuildGraph()
     } else {
       currentPhase.value = 2
       await layout.loadGraph(project.graph_id)
-      layout.addLog('✓ 情报网络加载成功')
+      await checkExistingSimulation()
+      if (isLive) layout.addLog('✓ 情报网络加载成功')
     }
   }
 
   await tick()
 }
 
+const runAgain = async (files) => {
+  if (submitting.value) return
+  submitting.value = true
+  error.value = ''
+  try {
+    const res = await appendProjectDocuments(currentProjectId.value, files)
+    if (!res.success) throw new Error(res.error || '无法启动情报处理')
+    if (!mounted) return
+    projectData.value = res.data
+    existingSimulationId.value = null
+    await waitForIntel()
+  } catch (err) {
+    error.value = err.message
+  } finally {
+    submitting.value = false
+  }
+}
+
 const checkExistingSimulation = async () => {
+  if (!projectData.value?.graph_id) return
   try {
     const res = await listSimulations(currentProjectId.value)
-    if (res.success && res.data && res.data.length > 0) {
-      existingSimulationId.value = res.data[0].simulation_id
-      layout.addLog(`检测到已有模拟: ${existingSimulationId.value}`)
+    const simulation = res.success && res.data?.find(item =>
+      !isLive || item.graph_id === projectData.value?.graph_id)
+    existingSimulationId.value = simulation?.simulation_id || null
+    if (simulation) {
+      layout.addLog('已找到该资料库的推演记录')
     }
   } catch (err) {
     console.warn('Check existing simulation failed:', err)
@@ -275,7 +285,7 @@ const startBuildGraph = async () => {
 
     const res = await buildGraph({ project_id: currentProjectId.value })
     if (res.success) {
-      layout.addLog(`情报网络构建任务已启动，任务ID: ${res.data.task_id}`)
+      layout.addLog('已开始构建情报网络')
       startPollingTask(res.data.task_id)
     } else {
       error.value = res.error
@@ -331,7 +341,8 @@ const pollTaskStatus = async (taskId) => {
         if (projRes.success && projRes.data.graph_id) {
           projectData.value = projRes.data
           await layout.loadGraph(projRes.data.graph_id, true)
-          layout.addLog('✓ 情报网络加载成功')
+          await checkExistingSimulation()
+          if (isLive) layout.addLog('✓ 情报网络加载成功')
         }
       } else if (task.status === 'failed') {
         stopPolling()
@@ -350,6 +361,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  mounted = false
   stopPolling()
   stopIntelPolling()
 })

@@ -252,10 +252,23 @@ CREATE TABLE IF NOT EXISTS simulation_turns (
     PRIMARY KEY (simulation_id, round, agent_id)
 );
 
+CREATE TABLE IF NOT EXISTS simulation_plans (
+    simulation_id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    payload TEXT,
+    error TEXT
+);
+
 CREATE TABLE IF NOT EXISTS reports (
     report_id TEXT PRIMARY KEY,
     simulation_id TEXT NOT NULL UNIQUE,
     status TEXT NOT NULL,
     payload TEXT,
     error TEXT
+);
+
+-- In-flight results are separate from the last completed, readable report.
+CREATE TABLE IF NOT EXISTS report_progress (
+    report_id TEXT PRIMARY KEY REFERENCES reports(report_id),
+    progress TEXT NOT NULL
 );

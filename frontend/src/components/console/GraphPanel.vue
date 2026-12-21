@@ -1,9 +1,16 @@
 <template>
-  <div class="graph-panel">
+  <div class="graph-panel" :class="{ 'browsing-graph': useGraphBrowser }">
     <div class="panel-header">
       <span class="panel-title">情报网络图</span>
       <!-- 顶部工具栏 (Internal Top Right) -->
       <div class="header-tools">
+        <button v-if="useGraphBrowser && focusNodes.length" class="tool-btn" :aria-pressed="focusOnly && !graphQuery"
+          @click="toggleFocus">{{ focusOnly && !graphQuery ? '查看全图' : '本轮引用' }}</button>
+        <div v-if="useGraphBrowser" class="zoom-tools">
+          <button type="button" class="tool-btn" aria-label="缩小图谱" title="缩小图谱" @click="zoomBy(1/1.4)">−</button>
+          <button type="button" class="tool-btn" aria-label="放大图谱" title="放大图谱" @click="zoomBy(1.4)">＋</button>
+        </div>
+        <button v-if="useGraphBrowser" class="tool-btn" aria-label="适应画布" @click="userZoomed = false; fitGraph()">适应</button>
         <button class="tool-btn" @click="$emit('refresh')" :disabled="loading" title="刷新图谱">
           <span class="icon-refresh" :class="{ 'spinning': loading }">↻</span>
           <span class="btn-text">刷新</span>
@@ -13,39 +20,60 @@
         </button>
       </div>
     </div>
+    <div v-if="useGraphBrowser" class="graph-browser">
+      <div v-if="centerNode" class="graph-path">
+        <button @click="goUp">← 上一层</button>
+        <strong>{{ centerNode.name }}</strong><span>第 {{ path.length }} 跳</span>
+        <button @click="path = []; graphPage = 0">回到总览</button>
+      </div>
+      <input v-model.trim="graphQuery" type="search" aria-label="搜索情报图谱" placeholder="搜索企业、事件或资料">
+      <div class="graph-scope-switch" role="group" aria-label="图谱显示范围">
+        <button v-for="option in scopeOptions" :key="option.key" type="button" :class="{ active: currentScope.key===option.key }" :aria-pressed="currentScope.key===option.key" @click="changeScope(option.key)">
+          {{ option.label }} <small>{{ option.nodes.toLocaleString() }}</small>
+        </button>
+      </div>
+      <div class="graph-paging">
+        <span v-if="rootNodes.length">
+          {{ pageStart + 1 }}–{{ Math.min(pageStart + GRAPH_PAGE_SIZE, rootNodes.length) }} / {{ rootNodes.length.toLocaleString() }} 个{{ centerNode ? '相邻' : graphQuery ? '匹配' : focused ? '引用' : '' }}节点
+        </span>
+        <span v-else>没有匹配的节点</span>
+        <button v-if="pageNodes.length" type="button" :aria-expanded="showResults"
+          @click="showResults = !showResults">{{ showResults ? '收起列表' : '节点列表' }}</button>
+        <button type="button" :disabled="graphPage === 0" @click="graphPage--" aria-label="上一组节点">‹</button>
+        <button type="button" :disabled="pageStart + GRAPH_PAGE_SIZE >= rootNodes.length"
+          @click="graphPage++" aria-label="下一组节点">›</button>
+      </div>
+    </div>
     
     <div class="graph-container" ref="graphContainer">
+      <div v-if="useGraphBrowser && showResults && pageNodes.length" class="node-results">
+        <button v-for="node in pageNodes" :key="node.uuid" type="button" @click="openNode(node)">
+          <span>{{ node.labels?.find(label => label !== 'Entity') || '实体' }}</span>{{ node.name }}
+        </button>
+      </div>
+      <div v-if="useGraphBrowser && !pageNodes.length" class="no-matches">没有匹配结果，请换一个关键词</div>
+      <div v-else-if="useGraphBrowser && !selectedItem && !showResults" class="graph-scope">
+        {{ currentScopeLabel }} · {{ renderData.nodes.length.toLocaleString() }} 个节点 · {{ renderData.edges.length.toLocaleString() }} 条关系
+      </div>
       <!-- 图谱可视化 -->
       <div v-if="graphData" class="graph-view">
-        <svg ref="graphSvg" class="graph-svg"></svg>
+        <template v-if="overviewMode">
+          <svg ref="overviewSvg" class="graph-svg graph-overview" role="img"
+            :aria-label="currentScopeLabel + '，' + renderData.nodes.length + ' 个节点，' + renderData.edges.length + ' 条关系'"
+            :data-nodes="renderData.nodes.length" :data-edges="renderData.edges.length" />
+          <div ref="graphLabels" class="graph-labels" aria-label="图中可见标签"></div>
+        </template>
+        <svg v-else ref="graphSvg" class="graph-svg"></svg>
         
         <!-- 构建中/模拟中提示 -->
-        <div v-if="currentPhase === 1 || isSimulating" class="graph-building-hint">
+        <div v-if="!selectedItem && !showResults && ((currentPhase === 1 && buildProgress < 100) || isSimulating)" class="graph-building-hint" role="status">
           <div class="memory-icon-wrapper">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="memory-icon">
               <path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-4.04z" />
               <path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-4.04z" />
             </svg>
           </div>
-          {{ isSimulating ? '模拟记忆实时更新中' : '实时更新中...' }}
-        </div>
-        
-        <!-- 模拟结束后的提示 -->
-        <div v-if="show模拟FinishedHint" class="graph-building-hint finished-hint">
-          <div class="hint-icon-wrapper">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="hint-icon">
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="12" y1="16" x2="12" y2="12"></line>
-              <line x1="12" y1="8" x2="12.01" y2="8"></line>
-            </svg>
-          </div>
-          <span class="hint-text">还有少量内容处理中，建议稍后手动刷新图谱</span>
-          <button class="hint-close-btn" @click="dismissFinishedHint" title="关闭提示">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="18" y1="6" x2="6" y2="18"></line>
-              <line x1="6" y1="6" x2="18" y2="18"></line>
-            </svg>
-          </button>
+          {{ isSimulating ? '跟随发言更新引用' : '正在构建情报网络图' }}
         </div>
         
         <!-- 节点/边详情面板 -->
@@ -55,7 +83,7 @@
             <span v-if="selectedItem.type === 'node'" class="detail-type-badge" :style="{ background: selectedItem.color, color: '#fff' }">
               {{ selectedItem.entityType }}
             </span>
-            <button class="detail-close" @click="closeDetailPanel">×</button>
+            <button class="detail-close" aria-label="关闭详情" @click="closeDetailPanel">×</button>
           </div>
           
           <!-- 节点详情 -->
@@ -64,22 +92,23 @@
               <span class="detail-label">名称：</span>
               <span class="detail-value">{{ selectedItem.data.name }}</span>
             </div>
-            <div class="detail-row">
-              <span class="detail-label">标识：</span>
-              <span class="detail-value uuid-text">{{ selectedItem.data.uuid }}</span>
-            </div>
             <div class="detail-row" v-if="selectedItem.data.created_at">
               <span class="detail-label">创建时间：</span>
               <span class="detail-value">{{ formatDateTime(selectedItem.data.created_at) }}</span>
             </div>
             
+            <button v-if="useGraphBrowser && index.adjacent.get(selectedItem.data.uuid)?.length" type="button"
+              class="expand-node" @click="explore(selectedItem.data)">展开相邻节点 →</button>
+            <EvidenceReferences :graph-id="graphData.graph_id" :ids="nodeEvidence" />
             <!-- Properties -->
             <div class="detail-section" v-if="selectedItem.data.attributes && Object.keys(selectedItem.data.attributes).length > 0">
               <div class="section-title">属性：</div>
               <div class="properties-list">
                 <div v-for="(value, key) in selectedItem.data.attributes" :key="key" class="property-item">
                   <span class="property-key">{{ key }}:</span>
-                  <span class="property-value">{{ value || '无' }}</span>
+                  <a v-if="key === '链接' && /^https?:\/\//i.test(value)" :href="value"
+                    class="property-value source-link" target="_blank" rel="noopener noreferrer">打开原始报道</a>
+                  <span v-else class="property-value">{{ value ?? '无' }}</span>
                 </div>
               </div>
             </div>
@@ -94,7 +123,7 @@
             <div class="detail-section" v-if="selectedItem.data.labels && selectedItem.data.labels.length > 0">
               <div class="section-title">标签：</div>
               <div class="labels-list">
-                <span v-for="label in selectedItem.data.labels" :key="label" class="label-tag">
+                <span v-for="label in selectedItem.data.labels.filter(label => label !== 'Entity')" :key="label" class="label-tag">
                   {{ label }}
                 </span>
               </div>
@@ -107,7 +136,7 @@
             <template v-if="selectedItem.data.isSelfLoopGroup">
               <div class="edge-relation-header self-loop-header">
                 {{ selectedItem.data.source_name }} - 自关联
-                <span class="self-loop-count">{{ selectedItem.data.selfLoopCount }} items</span>
+                <span class="self-loop-count">{{ selectedItem.data.selfLoopCount }} 条</span>
               </div>
               
               <div class="self-loop-list">
@@ -127,10 +156,6 @@
                   </div>
                   
                   <div class="self-loop-item-content" v-show="expandedSelfLoops.has(loop.uuid || idx)">
-                    <div class="detail-row" v-if="loop.uuid">
-                      <span class="detail-label">标识：</span>
-                      <span class="detail-value uuid-text">{{ loop.uuid }}</span>
-                    </div>
                     <div class="detail-row" v-if="loop.fact">
                       <span class="detail-label">事实：</span>
                       <span class="detail-value fact-text">{{ loop.fact }}</span>
@@ -146,7 +171,7 @@
                     <div v-if="loop.episodes && loop.episodes.length > 0" class="self-loop-episodes">
                       <span class="detail-label">证据段：</span>
                       <div class="episodes-list compact">
-                        <span v-for="ep in loop.episodes" :key="ep" class="episode-tag small">{{ ep }}</span>
+                        <span v-for="(ep, index) in loop.episodes" :key="ep" class="episode-tag small">{{ episodeLabel(ep, index) }}</span>
                       </div>
                     </div>
                   </div>
@@ -161,10 +186,6 @@
               </div>
               
               <div class="detail-row">
-                <span class="detail-label">标识：</span>
-                <span class="detail-value uuid-text">{{ selectedItem.data.uuid }}</span>
-              </div>
-              <div class="detail-row">
                 <span class="detail-label">关系：</span>
                 <span class="detail-value">{{ selectedItem.data.name || '相关' }}</span>
               </div>
@@ -176,13 +197,15 @@
                 <span class="detail-label">事实：</span>
                 <span class="detail-value fact-text">{{ selectedItem.data.fact }}</span>
               </div>
-              
+
+              <EvidenceReferences :graph-id="graphData.graph_id" :ids="selectedItem.data.evidence_ids" />
+
               <!-- Episodes -->
               <div class="detail-section" v-if="selectedItem.data.episodes && selectedItem.data.episodes.length > 0">
                 <div class="section-title">证据段：</div>
                 <div class="episodes-list">
-                  <span v-for="ep in selectedItem.data.episodes" :key="ep" class="episode-tag">
-                    {{ ep }}
+                  <span v-for="(ep, index) in selectedItem.data.episodes" :key="ep" class="episode-tag">
+                    {{ episodeLabel(ep, index) }}
                   </span>
                 </div>
               </div>
@@ -209,7 +232,8 @@
       <!-- 等待/空状态 -->
       <div v-else class="graph-state">
         <div class="empty-icon">❖</div>
-        <p class="empty-text">等待情报入库...</p>
+        <p class="empty-text">{{ error || '等待情报入库…' }}</p>
+        <button v-if="error" type="button" @click="$emit('refresh')">重新加载图谱</button>
       </div>
     </div>
 
@@ -225,7 +249,7 @@
     </div>
     
     <!-- 显示边标签开关 -->
-    <div v-if="graphData" class="edge-labels-toggle">
+    <div v-if="graphData && !showResults && !selectedItem" class="edge-labels-toggle">
       <label class="toggle-switch">
         <input type="checkbox" v-model="showEdgeLabels" />
         <span class="slider"></span>
@@ -239,13 +263,19 @@
 import { ref, onMounted, onUnmounted, watch, nextTick, computed } from 'vue'
 import { useDebounceFn } from '@vueuse/core'
 import * as d3 from 'd3'
+import { browseGraph, indexGraph, neighbour } from '../../utils/graphIndex'
+import { attachOverview, overviewFrame, overviewLayout } from '../../utils/graphOverview'
+import EvidenceReferences from './EvidenceReferences.vue'
 
 // 模块级节点位置缓存 - 跨组件实例共享，页面切换时新 GraphPanel 继承上一个实例的布局
 const _nodePositionCache = {}
 
 const props = defineProps({
   graphData: Object,
+  buildProgress: { type: Number, default: 100 },
+  focusIds: Array,
   loading: Boolean,
+  error: String,
   currentPhase: Number,
   isSimulating: Boolean
 })
@@ -254,29 +284,169 @@ const emit = defineEmits(['refresh', 'toggle-maximize'])
 
 const graphContainer = ref(null)
 const graphSvg = ref(null)
+const overviewSvg = ref(null)
+const graphLabels = ref(null)
+function zoomBy(scale) {
+  if (overview) overview.zoomBy(scale)
+  else if (svgSelection && zoomControl) {
+    userZoomed = true
+    svgSelection.call(zoomControl.scaleBy, scale)
+  }
+}
+let overview = null
+let overviewData = null
 const selectedItem = ref(null)
-const showEdgeLabels = ref(true) // 默认显示边标签
-const CHAR_WIDTH = 5.5   // 9px system-ui 平均字符宽度
-const LABEL_HEIGHT = 12  // 9px font-size 的行高
+const showResults = ref(false)
+const GRAPH_PAGE_SIZE = 12
+const GRAPH_NODE_LIMIT = 84
+const GRAPH_EDGE_LIMIT = 156
+const scopeOptions = computed(() => {
+  const total = props.graphData?.nodes?.length || 0
+  return [
+    { key:'core', label:'核心', nodes:84, edges:156 },
+    { key:'focus', label:'重点', nodes:420, edges:950 },
+    { key:'expanded', label:'扩展', nodes:1200, edges:2800 },
+    { key:'full', label:'全量', nodes:total, edges:props.graphData?.edges?.length || 0 },
+  ].filter(item => item.key === 'full' || item.nodes < total)
+})
+const graphScope = ref('expanded')
+const currentScope = computed(() => scopeOptions.value.find(item => item.key === graphScope.value) || scopeOptions.value.at(-1))
+const currentScopeLabel = computed(() => currentScope.value.label + '视图')
+function changeScope(key) {
+  graphScope.value = key
+  selectedItem.value = null
+  showResults.value = false
+  if (key === 'full') { focusOnly.value = false; path.value = [] }
+}
+const graphQuery = ref('')
+const graphPage = ref(0)
+const pageStart = computed(() => graphPage.value * GRAPH_PAGE_SIZE)
+const index = computed(() => props.graphData?.nodes ? indexGraph(props.graphData) : null)
+const useGraphBrowser = computed(() => props.graphData?.nodes &&
+  (props.graphData.nodes.length > GRAPH_NODE_LIMIT || props.graphData.edges.length > GRAPH_EDGE_LIMIT))
+const focusOnly = ref(false)
+const focusNodes = computed(() => {
+  if (!useGraphBrowser.value || !props.focusIds?.length) return []
+  return [...new Set(props.focusIds.map(id => index.value.events.get(id) || id))]
+    .map(id => index.value.nodes.get(id)).filter(Boolean)
+})
+const path = ref([])
+const centerNode = computed(() => index.value?.nodes.get(path.value.at(-1)))
+function explore(node) {
+  if (currentScope.value.key === 'full') graphScope.value = 'expanded'
+  path.value.push(node.uuid)
+  graphPage.value = 0
+  showResults.value = false
+  selectedItem.value = null
+}
+function goUp() { path.value.pop(); graphPage.value = 0; selectedItem.value = null }
+const focused = computed(() => focusOnly.value && !graphQuery.value && focusNodes.value.length > 0)
+function toggleFocus() {
+  path.value = []
+  if (!focused.value && currentScope.value.key === 'full') graphScope.value = 'expanded'
+  focusOnly.value = !focused.value
+  graphQuery.value = ''
+  graphPage.value = 0
+  showResults.value = false
+}
+const rootNodes = computed(() => {
+  if (!useGraphBrowser.value) return []
+  if (centerNode.value) {
+    const id = centerNode.value.uuid
+    const ids = new Set(index.value.adjacent.get(id).map(edge => neighbour(edge, id)))
+    return [...ids].map(key => index.value.nodes.get(key)).filter(Boolean)
+  }
+  const query = graphQuery.value.toLocaleLowerCase()
+  if (!query) return focused.value ? focusNodes.value : index.value.ordered
+  const exact = []
+  const byName = []
+  const bySummary = []
+  for (const node of props.graphData.nodes) {
+    const name = (node.name || '').toLocaleLowerCase()
+    if (name === query) exact.push(node)
+    else if (name.includes(query)) byName.push(node)
+    else if (node.summary?.toLocaleLowerCase().includes(query)) bySummary.push(node)
+  }
+  return [...exact, ...byName, ...bySummary]
+})
+const pageNodes = computed(() => rootNodes.value.slice(pageStart.value, pageStart.value + GRAPH_PAGE_SIZE))
+const pageIds = computed(() => {
+  const ids = !centerNode.value && !focused.value && !graphQuery.value && !graphPage.value && index.value.companies.length
+    ? index.value.companies.map(node => node.uuid) : pageNodes.value.map(node => node.uuid)
+  if (centerNode.value) ids.unshift(centerNode.value.uuid)
+  return new Set(ids.slice(0, Math.max(1, Math.ceil(ids.length * props.buildProgress / 100))))
+})
+const nodeEvidence = computed(() => {
+  const id = selectedItem.value?.data.uuid
+  if (!id) return []
+  const keys = new Set()
+  for (const edge of index.value?.adjacent.get(id) || []) {
+    for (const key of edge.evidence_ids || []) keys.add(key)
+  }
+  const preferred = new Set(props.focusIds)
+  return [...keys].sort((a, b) => Number(preferred.has(b)) - Number(preferred.has(a)))
+})
+
+const renderData = computed(() => {
+  const graph = props.graphData
+  if (!useGraphBrowser.value) return graph
+  if (!pageNodes.value.length) return { nodes:[], edges:[] }
+  if (currentScope.value.key === 'full' && props.buildProgress >= 100) return graph
+  const maxNodes = Math.max(8, Math.ceil(currentScope.value.nodes * props.buildProgress / 100))
+  return browseGraph(index.value, pageIds.value, maxNodes, currentScope.value.edges)
+})
+
+const overviewMode = computed(() => (renderData.value?.nodes?.length || 0) > 160)
+const highlightIds = computed(() => graphQuery.value || graphPage.value || centerNode.value
+  ? [...pageIds.value] : focusNodes.value.map(n => n.uuid))
+watch(highlightIds, ids => overview?.highlight(ids))
+watch([graphQuery, focusOnly, graphScope, () => props.graphData?.graph_id], () => { graphPage.value = 0 }, { flush: 'sync' })
+
+watch(graphQuery, value => { path.value = []; showResults.value = Boolean(value) })
+// Incoming statements add citations while a reader may be searching the graph.
+watch([() => props.graphData?.graph_id, () => props.currentPhase], () => {
+  selectedItem.value = null
+  focusOnly.value = false
+  if (props.graphData?.nodes?.length) {
+    graphScope.value = scopeOptions.value.find(item => item.key === 'expanded')?.key || scopeOptions.value.at(-1).key
+  }
+  path.value = []
+  graphPage.value = 0
+  graphQuery.value = ''
+  showResults.value = false
+})
+
+watch([graphQuery, graphPage, focusOnly], () => { selectedItem.value = null })
+watch(() => rootNodes.value.length, count => {
+  if (pageStart.value >= count) graphPage.value = 0
+})
+
+function openNode(node) {
+  overview?.select(node.uuid, showResults.value)
+  showResults.value = false
+  const type = node.labels?.find(label => label !== 'Entity') || 'Entity'
+  selectedItem.value = { type: 'node', data: node, entityType: TYPE_LABELS[type] || type, color: getColor(type) }
+  nodeSel?.attr('stroke', d => d.id === node.uuid ? '#1a698f' : '#fff')
+    .attr('stroke-width', d => d.id === node.uuid ? 4 : 2.5)
+  linkSel?.attr('stroke', d => d.source.id === node.uuid || d.target.id === node.uuid ? '#1a698f' : '#c0c0c0')
+}
+async function locateEvidence(id) {
+  if (!index.value) return
+  const node = index.value.nodes.get(index.value.events.get(id) || id)
+  if (!node) return
+  graphQuery.value = ''
+  path.value = []
+  focusOnly.value = true
+  if (currentScope.value.key === 'full') graphScope.value = 'expanded'
+  await nextTick()
+  await nextTick()
+  openNode(node)
+}
+defineExpose({ locateEvidence })
+const showEdgeLabels = ref(false)
 const expandedSelfLoops = ref(new Set()) // 展开的自环项
-const showSimulationFinishedHint = ref(false) // 模拟结束后的提示
-const wasSimulating = ref(false) // 追踪之前是否在模拟中
 let lastNodeFingerprint = ''
 let lastEdgeFingerprint = ''
-
-// 关闭模拟结束提示
-const dismissFinishedHint = () => {
-  showSimulationFinishedHint.value = false
-}
-
-// 监听 isSimulating 变化，检测模拟结束
-watch(() => props.isSimulating, (newValue, oldValue) => {
-  if (wasSimulating.value && !newValue) {
-    // 从模拟中变为非模拟状态，显示结束提示
-    showSimulationFinishedHint.value = true
-  }
-  wasSimulating.value = newValue
-}, { immediate: true })
 
 // 切换自环项展开/折叠状态
 const toggleSelfLoop = (id) => {
@@ -290,7 +460,13 @@ const toggleSelfLoop = (id) => {
 }
 
 // 计算实体类型用于图例
-const TYPE_LABELS = { Entity: '实体', University: '大学', Alumni: '校友', Organization: '组织', Student: '学生', Professor: '教授', Person: '人物', MediaOutlet: '媒体', LegalAuthority: '法律机构', OpinionLeader: '意见领袖', GovernmentAgency: '政府机构' }
+const TYPE_LABELS = { Entity: '实体', Organization: '组织', Person: '人物', MediaOutlet: '媒体', GovernmentAgency: '政府机构' }
+
+// 图谱内部使用的片段键只用于回查，不在界面显示。证据入口会保留原文标题和原文。
+const episodeLabel = (value, index) => {
+  if (typeof value === 'string' && /^seg_[0-9a-f]+$/i.test(value)) return `原文片段 ${index + 1}`
+  return value || `原文片段 ${index + 1}`
+}
 
 const entityTypes = computed(() => {
   if (!props.graphData?.nodes) return []
@@ -313,13 +489,13 @@ const formatDateTime = (dateStr) => {
   if (!dateStr) return ''
   try {
     const date = new Date(dateStr)
-    return date.toLocaleString('en-US', { 
+    return date.toLocaleString('zh-CN', {
       month: 'short', 
       day: 'numeric', 
       year: 'numeric',
       hour: 'numeric',
       minute: '2-digit',
-      hour12: true 
+      hour12: false
     })
   } catch {
     return dateStr
@@ -327,6 +503,7 @@ const formatDateTime = (dateStr) => {
 }
 
 const closeDetailPanel = () => {
+  overview?.select(null)
   selectedItem.value = null
   expandedSelfLoops.value = new Set() // 重置展开状态
 }
@@ -337,6 +514,7 @@ let gSelection = null
 let simulation = null
 let linkGroupSel = null
 let nodeGroupSel = null
+let textGroupSel = null
 let linkSel = null
 let linkLabelBgSel = null
 let linkLabelsSel = null
@@ -345,8 +523,30 @@ let nodeLabelsSel = null
 let currentNodes = []
 let currentEdges = []
 let isFirstRender = true
+let userZoomed = false
+let zoomControl
+function fitGraph() {
+  if (overviewMode.value) { overview?.fit(); return }
+  if (!currentNodes.length || !graphContainer.value || !svgSelection || !zoomControl) return
+  const { clientWidth: w, clientHeight: h } = graphContainer.value
+  if (!w || !h) return
+  const [left, right] = d3.extent(currentNodes, n => n.x)
+  const [top, bottom] = d3.extent(currentNodes, n => n.y)
+  const frame = overviewFrame(w, h)
+  const scale = Math.max(.1, Math.min(1.25, (frame.innerWidth - 18) / (right - left + 30), (frame.innerHeight - 24) / (bottom - top + 30)))
+  const x = w / 2 - (left + right) * scale / 2
+  const y = frame.header + frame.innerHeight / 2 - (top + bottom) * scale / 2
+  svgSelection.call(zoomControl.transform, d3.zoomIdentity.translate(x, y).scale(scale))
+}
 
-// 计算曲线路径
+// The path and its label must follow the same quadratic Bézier curve.
+function linkControl({ source, target, curvature, pairTotal = 1 }) {
+  const dx = target.x - source.x, dy = target.y - source.y
+  const dist = Math.hypot(dx, dy) || 1
+  const offset = curvature * Math.max(35, dist * (.25 + pairTotal * .05)) / dist
+  return { x:(source.x + target.x) / 2 - dy * offset, y:(source.y + target.y) / 2 + dx * offset }
+}
+
 const getLinkPath = (d) => {
   const sx = d.source.x, sy = d.source.y
   const tx = d.target.x, ty = d.target.y
@@ -362,53 +562,24 @@ const getLinkPath = (d) => {
     return `M${sx},${sy} L${tx},${ty}`
   }
 
-  const dx = tx - sx, dy = ty - sy
-  const dist = Math.sqrt(dx * dx + dy * dy)
-  const pairTotal = d.pairTotal || 1
-  const offsetRatio = 0.25 + pairTotal * 0.05
-  const baseOffset = Math.max(35, dist * offsetRatio)
-  const offsetX = -dy / dist * d.curvature * baseOffset
-  const offsetY = dx / dist * d.curvature * baseOffset
-  const cx = (sx + tx) / 2 + offsetX
-  const cy = (sy + ty) / 2 + offsetY
-
+  const { x:cx, y:cy } = linkControl(d)
   return `M${sx},${sy} Q${cx},${cy} ${tx},${ty}`
 }
 
-// 计算曲线中点（用于标签定位）
-const getLinkMidpoint = (d) => {
-  const sx = d.source.x, sy = d.source.y
-  const tx = d.target.x, ty = d.target.y
-
-  if (d.isSelfLoop) {
-    return { x: sx + 70, y: sy }
-  }
-
-  if (d.curvature === 0) {
-    return { x: (sx + tx) / 2, y: (sy + ty) / 2 }
-  }
-
-  const dx = tx - sx, dy = ty - sy
-  const dist = Math.sqrt(dx * dx + dy * dy)
-  const pairTotal = d.pairTotal || 1
-  const offsetRatio = 0.25 + pairTotal * 0.05
-  const baseOffset = Math.max(35, dist * offsetRatio)
-  const offsetX = -dy / dist * d.curvature * baseOffset
-  const offsetY = dx / dist * d.curvature * baseOffset
-  const cx = (sx + tx) / 2 + offsetX
-  const cy = (sy + ty) / 2 + offsetY
-
-  const midX = 0.25 * sx + 0.5 * cx + 0.25 * tx
-  const midY = 0.25 * sy + 0.5 * cy + 0.25 * ty
-
-  return { x: midX, y: midY }
+function linkPoint(edge, t) {
+  const { source:a, target:b } = edge
+  if (edge.isSelfLoop) return { x:a.x + 68, y:a.y }
+  const u = 1 - t
+  if (!edge.curvature) return { x:u*a.x + t*b.x, y:u*a.y + t*b.y }
+  const c = linkControl(edge)
+  return { x:u*u*a.x + 2*u*t*c.x + t*t*b.x, y:u*u*a.y + 2*u*t*c.y + t*t*b.y }
 }
 
 // 颜色查找
 const getColor = (type) => {
   const colorMap = {}
   entityTypes.value.forEach(t => colorMap[t.name] = t.color)
-  return colorMap[type] || '#999'
+  return colorMap[TYPE_LABELS[type] || type] || '#999'
 }
 
 // 边的 click 处理
@@ -442,7 +613,56 @@ const handleEdgeLabelClick = (event, d) => {
 }
 
 // 边的 key function
-const edgeKey = d => `${typeof d.source === 'object' ? d.source.id : d.source}_${typeof d.target === 'object' ? d.target.id : d.target}_${d.name}`
+const edgeKey = d => d.rawData.uuid || `${typeof d.source === 'object' ? d.source.id : d.source}_${typeof d.target === 'object' ? d.target.id : d.target}_${d.name}`
+
+// Keep labels in the SVG viewport's own coordinate system. The force layout can
+// shrink to fit without reducing 12px Chinese text to a few device pixels.
+function positionLabels(view = d3.zoomTransform(graphSvg.value)) {
+  if (!nodeLabelsSel || !graphSvg.value) return
+  const { width, height } = graphSvg.value.viewBox.baseVal
+  const bounds = overviewFrame(width, height)
+  const boxes = []
+  const dpi = window.devicePixelRatio || 1
+  const snap = n => Math.round(n * dpi) / dpi
+  const screen = p => [view.applyX(p.x), view.applyY(p.y)]
+  const centers = currentNodes.map(p => [...screen(p), p.radius * view.k + 1])
+  const place = (x, y, w) => {
+    const l = x - w/2, r = x + w/2, t = y - 9, b = y + 9
+    if (l < 1 || r > width - 1 || t < 1 || b > height - bounds.footer) return false
+    if (t < 33 && l < 245 && useGraphBrowser.value) return false
+    if (boxes.some(box => l < box[2] && r > box[0] && t < box[3] && b > box[1])) return false
+    if (centers.some(([cx,cy,radius]) => cx > l - radius && cx < r + radius && cy > t - radius && cy < b + radius)) return false
+    boxes.push([l,t,r,b])
+    return true
+  }
+  nodeLabelsSel.each(function(p) {
+    const [x,y] = screen(p)
+    const width = this.textContent.length * 12 + 6
+    const gap = Math.max(p.radius * view.k, 4) + 11
+    const side = width / 2 + gap - 8
+    for (const [dx,dy] of [[0,gap],[0,-gap],[side,0],[-side,0]]) {
+      if (!place(x+dx, y+dy, width)) continue
+      d3.select(this).attr('x', snap(x+dx)).attr('y', snap(y+dy)).attr('display',null)
+      return
+    }
+    this.setAttribute('display','none')
+  })
+  if (!showEdgeLabels.value) return
+  const backgrounds = linkLabelBgSel.nodes()
+  linkLabelsSel.each(function(edge, i) {
+    const w = this.textContent.length * 11 + 8
+    for (const t of edge.isSelfLoop ? [.5] : [.5, .35, .65, .22, .78]) {
+      const [x,y] = screen(linkPoint(edge, t)).map(snap)
+      if (!place(x,y,w)) continue
+      d3.select(this).attr('x',x).attr('y',y).attr('display',null)
+      d3.select(backgrounds[i]).attr('x',x-w/2).attr('y',y-8)
+        .attr('width',w).attr('height',16).attr('display',null)
+      return
+    }
+    this.setAttribute('display','none')
+    backgrounds[i].setAttribute('display','none')
+  })
+}
 
 // 初始化 SVG 结构（仅首次渲染和 resize 时调用）
 const initializeGraph = () => {
@@ -462,11 +682,17 @@ const initializeGraph = () => {
   svgSelection.selectAll('*').remove()
 
   gSelection = svgSelection.append('g')
+  textGroupSel = svgSelection.append('g').attr('class','graph-text')
+    .attr('text-anchor','middle').attr('dominant-baseline','central')
 
   // Zoom
-  svgSelection.call(d3.zoom().extent([[0, 0], [width, height]]).scaleExtent([0.1, 4]).on('zoom', (event) => {
+  userZoomed = false
+  zoomControl = d3.zoom().extent([[0, 0], [width, height]]).scaleExtent([0.1, 5]).on('zoom', (event) => {
+    if (event.sourceEvent) userZoomed = true
     gSelection.attr('transform', event.transform)
-  }))
+    positionLabels(event.transform)
+  })
+  svgSelection.property('__zoom', d3.zoomIdentity).call(zoomControl)
 
   // 点击空白处关闭详情面板
   svgSelection.on('click', () => {
@@ -481,52 +707,31 @@ const initializeGraph = () => {
   linkGroupSel = gSelection.append('g').attr('class', 'links')
   nodeGroupSel = gSelection.append('g').attr('class', 'nodes')
 
-  // 创建 simulation
+  // Keep loosely connected components in frame. Distant repulsion used to
+  // push small islands far away and shrink the entire core to fit them.
+  const compactGraph = useGraphBrowser.value
   simulation = d3.forceSimulation([])
     .alphaDecay(0.03)
     .alphaMin(0.01)
     .velocityDecay(0.4)
     .force('link', d3.forceLink([]).id(d => d.id).distance(d => {
-      const baseDistance = 150
+      const baseDistance = useGraphBrowser.value ? 62 : Math.max(66, Math.min(138, width / 6, height / 4))
       const edgeCount = d.pairTotal || 1
       return baseDistance + (edgeCount - 1) * 50
     }))
-    .force('charge', d3.forceManyBody().strength(-300).theta(1.2))
+    .force('charge', d3.forceManyBody().strength(-110).theta(1.2).distanceMax(compactGraph ? 180 : Infinity))
     .force('center', d3.forceCenter(width / 2, height / 2))
-    .force('collide', d3.forceCollide(40).iterations(1))
-    .force('x', d3.forceX(width / 2).strength(0.04))
-    .force('y', d3.forceY(height / 2).strength(0.04))
+    .force('collide', d3.forceCollide(compactGraph ? 27 : Math.max(16, Math.min(35, width / 22, height / 15))))
+    .force('x', d3.forceX(width / 2).strength(compactGraph ? .06 : .04))
+    .force('y', d3.forceY(height / 2).strength(compactGraph ? .14 : .04))
 
   // tick 回调
   simulation.on('tick', () => {
+    if (!userZoomed && useGraphBrowser.value) fitGraph()
     if (linkSel) linkSel.attr('d', d => getLinkPath(d))
 
-    if (showEdgeLabels.value && linkLabelsSel && linkLabelBgSel) {
-      const midpoints = new Map()
-      currentEdges.forEach(d => {
-        midpoints.set(d, getLinkMidpoint(d))
-      })
-
-      linkLabelsSel.each(function(d) {
-        const mid = midpoints.get(d)
-        if (mid) d3.select(this).attr('x', mid.x).attr('y', mid.y)
-      })
-
-      linkLabelBgSel.each(function(d) {
-        const mid = midpoints.get(d)
-        if (mid) {
-          const textWidth = (d.name?.length || 0) * CHAR_WIDTH
-          d3.select(this)
-            .attr('x', mid.x - textWidth / 2 - 4)
-            .attr('y', mid.y - LABEL_HEIGHT / 2 - 2)
-            .attr('width', textWidth + 8)
-            .attr('height', LABEL_HEIGHT + 4)
-        }
-      })
-    }
-
     if (nodeSel) nodeSel.attr('cx', d => d.x).attr('cy', d => d.y)
-    if (nodeLabelsSel) nodeLabelsSel.attr('x', d => d.x).attr('y', d => d.y)
+    if (userZoomed || !useGraphBrowser.value) positionLabels()
 
     // 持续写入位置缓存，供跨实例继承
     currentNodes.forEach(n => {
@@ -563,6 +768,7 @@ const processGraphData = (graphData) => {
     const cached = _nodePositionCache[n.uuid]
     return {
       id: n.uuid,
+      radius: !useGraphBrowser.value || pageIds.value.has(n.uuid) ? 9 : 5,
       name: n.name || 'Unnamed',
       type: n.labels?.find(l => l !== 'Entity') || 'Entity',
       rawData: n,
@@ -616,7 +822,7 @@ const processGraphData = (graphData) => {
         source: e.source_node_uuid,
         target: e.target_node_uuid,
         type: 'SELF_LOOP',
-        name: `Self Relations (${allSelfLoops.length})`,
+        name: `自关联 (${allSelfLoops.length})`,
         curvature: 0,
         isSelfLoop: true,
         rawData: {
@@ -674,6 +880,7 @@ const updateGraph = (graphData) => {
     // 清空所有元素
     linkGroupSel.selectAll('*').remove()
     nodeGroupSel.selectAll('*').remove()
+    textGroupSel.selectAll('*').remove()
     linkSel = null
     linkLabelBgSel = null
     linkLabelsSel = null
@@ -708,7 +915,7 @@ const updateGraph = (graphData) => {
   linkSel = linkEnter.merge(linkJoin)
 
   // rect (label bg)
-  const bgJoin = linkGroupSel.selectAll('rect').data(edges, edgeKey)
+  const bgJoin = textGroupSel.selectAll('rect').data(edges, edgeKey)
   bgJoin.exit().remove()
   const bgEnter = bgJoin.enter().append('rect')
     .attr('fill', 'rgba(255,255,255,0.95)')
@@ -718,13 +925,14 @@ const updateGraph = (graphData) => {
     .style('pointer-events', 'all')
     .on('click', handleEdgeLabelBgClick)
   linkLabelBgSel = bgEnter.merge(bgJoin)
-  linkLabelBgSel.style('display', showEdgeLabels.value ? 'block' : 'none')
+  linkLabelBgSel.attr('display', 'none')
 
   // text (labels)
-  const textJoin = linkGroupSel.selectAll('text').data(edges, edgeKey)
+  const textJoin = textGroupSel.selectAll('text.edge-label').data(edges, edgeKey)
   textJoin.exit().remove()
   const textEnter = textJoin.enter().append('text')
-    .attr('font-size', '9px')
+    .attr('class','edge-label')
+    .attr('font-size', '11px')
     .attr('fill', '#666')
     .attr('text-anchor', 'middle')
     .attr('dominant-baseline', 'middle')
@@ -734,7 +942,7 @@ const updateGraph = (graphData) => {
     .on('click', handleEdgeLabelClick)
   linkLabelsSel = textEnter.merge(textJoin)
   linkLabelsSel.text(d => d.name)
-  linkLabelsSel.style('display', showEdgeLabels.value ? 'block' : 'none')
+  linkLabelsSel.attr('display', 'none')
 
   // --- 节点的 enter/update/exit ---
   const dragBehavior = d3.drag()
@@ -775,18 +983,7 @@ const updateGraph = (graphData) => {
     .call(dragBehavior)
     .on('click', (event, d) => {
       event.stopPropagation()
-      nodeSel.attr('stroke', '#fff').attr('stroke-width', 2.5)
-      linkGroupSel.selectAll('path').attr('stroke', '#C0C0C0').attr('stroke-width', 1.5)
-      d3.select(event.target).attr('stroke', '#E91E63').attr('stroke-width', 4)
-      linkSel.filter(l => l.source.id === d.id || l.target.id === d.id)
-        .attr('stroke', '#E91E63')
-        .attr('stroke-width', 2.5)
-      selectedItem.value = {
-        type: 'node',
-        data: d.rawData,
-        entityType: d.type,
-        color: getColor(d.type)
-      }
+      openNode(d.rawData)
     })
     .on('mouseenter', (event, d) => {
       if (!selectedItem.value || selectedItem.value.data?.uuid !== d.rawData.uuid) {
@@ -800,30 +997,38 @@ const updateGraph = (graphData) => {
     })
   nodeSel = nodeEnter.merge(nodeJoin)
   nodeSel.attr('fill', d => getColor(d.type))
+    .attr('r', d => d.radius)
+    .attr('aria-label', d => d.name)
+  nodeSel.selectAll('title').data(d => [d]).join('title').text(d => d.name)
 
   // Node labels
-  const nlJoin = nodeGroupSel.selectAll('text').data(nodes, d => d.id)
+  const labeled = useGraphBrowser.value ? nodes.filter(d => pageIds.value.has(d.id)) : nodes
+  const nlJoin = textGroupSel.selectAll('text.node-label').data(labeled, d => d.id)
   nlJoin.exit().remove()
   const nlEnter = nlJoin.enter().append('text')
-    .attr('font-size', '11px')
-    .attr('fill', '#333')
-    .attr('font-weight', '500')
-    .attr('dx', 14)
-    .attr('dy', 4)
-    .style('pointer-events', 'none')
+    .attr('class','node-label')
+    .attr('font-size', '12px')
+    .attr('fill', '#192734')
+    .attr('font-weight', '600')
+    .style('cursor','pointer')
+    .on('click', (event, d) => { event.stopPropagation(); openNode(d.rawData) })
     .style('font-family', 'system-ui, sans-serif')
   nodeLabelsSel = nlEnter.merge(nlJoin)
+  nodeLabelsSel.attr('paint-order', 'stroke').attr('stroke', '#fff').attr('stroke-width', 4)
+    .attr('display','none')
   nodeLabelsSel.text(d => d.name.length > 8 ? d.name.substring(0, 8) + '…' : d.name)
 
   // 在 simulation.nodes() 之前判断，因为 D3 会给无坐标的节点自动分配位置
   const allHaveCachedPositions = isFirstRender && nodes.every(n => _nodePositionCache[n.id])
 
-  // 更新仿真（Step 5.5: 轻微重启）
+  // 更新拓扑前清除旧边对已移除节点的引用。
+  simulation.force('link').links([])
   simulation.nodes(nodes)
+  userZoomed = false
   simulation.force('link').links(edges)
 
   if (isFirstRender) {
-    if (allHaveCachedPositions) {
+    if (allHaveCachedPositions && !useGraphBrowser.value) {
       // 有缓存位置：极小 alpha，触发一次 tick 事件定位 SVG 后立即停止
       simulation.alpha(0.001).restart()
     } else {
@@ -836,50 +1041,65 @@ const updateGraph = (graphData) => {
 }
 
 // renderGraph 入口
-const renderGraph = () => {
-  if (!graphSvg.value || !props.graphData) return
-  // 容器不可见时（viewMode='workbench'）跳过渲染，等 ResizeObserver 检测到可见再渲染
-  if (!graphContainer.value || graphContainer.value.clientWidth === 0 || graphContainer.value.clientHeight === 0) return
-  if (!svgSelection) initializeGraph()
-  updateGraph(props.graphData)
+function clearOverview() {
+  overview?.destroy()
+  overview = null
+  overviewData = null
 }
 
-watch(() => props.graphData, (newData) => {
-  if (!newData) return
-  const nodeIds = (newData.nodes || []).map(n => n.uuid).sort().join(',')
-  const edgeIds = (newData.edges || []).map(e => e.uuid || `${e.source_node_uuid}_${e.target_node_uuid}_${e.name}`).sort().join(',')
-  if (nodeIds === lastNodeFingerprint && edgeIds === lastEdgeFingerprint) return
+const renderGraph = () => {
+  if (!renderData.value || !graphContainer.value?.clientWidth || !graphContainer.value.clientHeight) return
+  if (overviewMode.value && overviewSvg.value) {
+    simulation?.stop()
+    const viewport = overviewFrame(overviewSvg.value.clientWidth, overviewSvg.value.clientHeight)
+    const previous = overview?.viewport
+    if (overviewData !== renderData.value || previous?.innerWidth !== viewport.innerWidth ||
+        previous?.innerHeight !== viewport.innerHeight) {
+      clearOverview()
+      const palette = Object.fromEntries(entityTypes.value.map(t => [t.name, t.color]))
+      overviewData = renderData.value
+      overview = attachOverview(overviewSvg.value, overviewLayout(overviewData, palette, viewport), {
+        open: openNode, dismiss: closeDetailPanel, edgeLabels: () => showEdgeLabels.value,
+        labelLayer: graphLabels.value,
+        openRelation: data => { selectedItem.value = { type:'edge', data } },
+      })
+      overview.highlight(highlightIds.value)
+      if (selectedItem.value?.type === 'node') overview.select(selectedItem.value.data.uuid)
+    } else overview?.fit()
+    return
+  }
+  clearOverview()
+  if (!graphSvg.value) return
+  if (svgSelection?.node() !== graphSvg.value) initializeGraph()
+  updateGraph(renderData.value)
+}
+
+watch(renderData, (newData) => {
+  if (!newData) {
+    simulation?.stop()
+    clearOverview()
+    lastNodeFingerprint = ''
+    lastEdgeFingerprint = ''
+    closeDetailPanel()
+    return
+  }
+  const isFull = newData === props.graphData
+  const nodeIds = isFull ? newData.graph_id : newData.nodes.map(n => n.uuid).join(',')
+  const edgeIds = isFull ? newData.edges.length : newData.edges.map(e => e.uuid || [e.source_node_uuid,e.target_node_uuid,e.name].join('/')).join(',')
+  if (nodeIds === lastNodeFingerprint && edgeIds === lastEdgeFingerprint && (!isFull || overviewData === newData)) return
   lastNodeFingerprint = nodeIds
   lastEdgeFingerprint = edgeIds
+  closeDetailPanel()
   nextTick(renderGraph)
 })
 
 // 监听边标签显示开关
 watch(showEdgeLabels, (newVal) => {
-  if (linkLabelsSel) {
-    linkLabelsSel.style('display', newVal ? 'block' : 'none')
-  }
-  if (linkLabelBgSel) {
-    linkLabelBgSel.style('display', newVal ? 'block' : 'none')
-  }
-  // 重新打开时，根据当前节点位置立即刷新 label 坐标
-  // 否则降级关闭期间 tick 未更新位置，label 会堆在原点
-  if (newVal && linkLabelsSel && linkLabelBgSel && currentEdges.length) {
-    linkLabelsSel.each(function(d) {
-      const mid = getLinkMidpoint(d)
-      if (mid) d3.select(this).attr('x', mid.x).attr('y', mid.y)
-    })
-    linkLabelBgSel.each(function(d) {
-      const mid = getLinkMidpoint(d)
-      if (mid) {
-        const textWidth = (d.name?.length || 0) * CHAR_WIDTH
-        d3.select(this)
-          .attr('x', mid.x - textWidth / 2 - 4)
-          .attr('y', mid.y - LABEL_HEIGHT / 2 - 2)
-          .attr('width', textWidth + 8)
-          .attr('height', LABEL_HEIGHT + 4)
-      }
-    })
+  if (overviewMode.value) { overview?.render(); return }
+  if (newVal && graphSvg.value) positionLabels()
+  else {
+    linkLabelsSel?.attr('display','none')
+    linkLabelBgSel?.attr('display','none')
   }
 })
 
@@ -887,9 +1107,9 @@ watch(showEdgeLabels, (newVal) => {
 const handleResize = useDebounceFn(() => {
   if (!graphContainer.value) return
   const { clientWidth, clientHeight } = graphContainer.value
-  if (clientWidth === 0 || clientHeight === 0) return
-  initializeGraph()
-  nextTick(() => updateGraph(props.graphData))
+  if (clientWidth === 0 || clientHeight === 0) { simulation?.stop(); return }
+  if (!overviewMode.value && graphSvg.value) initializeGraph()
+  nextTick(renderGraph)
 }, 300)
 
 let resizeObserver = null
@@ -902,6 +1122,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  clearOverview()
   if (resizeObserver) {
     resizeObserver.disconnect()
   }
@@ -910,6 +1131,91 @@ onUnmounted(() => {
   }
 })
 </script>
+
+<style scoped>
+.graph-browser .graph-path { width:100%; justify-content:flex-start; }
+.graph-path strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.graph-path span { white-space:nowrap; }
+.graph-scope { position:absolute; left:14px; top:10px; background:#ffffffdc; color:#666; font-size:11px; padding:3px 6px; pointer-events:none; z-index:2; }
+.no-matches { position:absolute; inset:42% 0 auto; text-align:center; color:#666; font-size:13px; }
+.expand-node { border:1px solid #ddd; padding:6px 10px; border-radius:4px; font-size:12px; margin:10px 0; cursor:pointer; }
+.source-link { text-decoration: underline; color: #205378; }
+.graph-browser {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid #ececec;
+  color: #535353;
+  font-size: 12px;
+  background: #fff;
+}
+
+.graph-browser input,
+.graph-browser button {
+  border: 1px solid #d7d7d7;
+  border-radius: 5px;
+  padding: 4px 8px;
+  background: white;
+}
+
+.graph-overview { cursor:grab; touch-action:none; }
+.graph-browser input { min-width:115px; flex:1; }
+.graph-browser .graph-scope-switch { flex:none; display:flex; flex-wrap:nowrap; gap:3px; }
+.graph-browser .graph-scope-switch button { margin:0; white-space:nowrap; }
+.graph-browser .graph-paging { width:100%; justify-content:flex-end; }
+.graph-paging span { margin-right:auto; font-variant-numeric:tabular-nums; }
+.graph-scope-switch button { margin-left:0; padding:5px 8px; color:#666; background:#fafafa; }
+.graph-scope-switch button.active { color:#fff; background:#111; border-color:#111; }
+.graph-scope-switch small { font:10px 'JetBrains Mono',monospace; opacity:.75; }
+
+.graph-browser button { margin-left: 6px; }
+.graph-browser button:disabled { opacity: 0.45; }
+
+.graph-panel { container-type: size; }
+.node-results {
+  position: absolute; top: 8px; left: 10px; z-index: 14;
+  width: min(340px, calc(100% - 20px)); max-height: calc(100% - 16px);
+  overflow: auto; border-radius: 8px; background: white; border: 1px solid #dce4e9;
+  box-shadow: 0 6px 22px #193a5014;
+}
+.node-results button { width: 100%; padding: 10px 14px; display: block; text-align: left;
+  line-height: 1.55; color: #263d4d; font-size: 13px; border-bottom: 1px solid #eef2f4; }
+.node-results button:hover { background: #eff6fa; }
+.node-results span { margin-right: 10px; font-weight: 650; color: #315f7c; }
+.graph-browser > div { display: flex; gap: 6px; align-items: center; }
+.detail-panel { width: min(350px, calc(100% - 16px)); right: 8px; overflow-wrap: anywhere; }
+.browsing-graph .detail-panel { top: 8px; max-height: calc(100% - 16px); }
+@container (max-width: 600px) or (max-height: 350px) {
+  .graph-legend { display: none; }
+  .graph-browser { padding: 6px 8px; gap: 4px; }
+  .panel-header { padding: 6px 10px; }
+  .header-tools { gap: 5px; }
+  .tool-btn { padding: 0 7px; }
+  .graph-browser input { width: 100%; }
+  .graph-browser .graph-scope-switch { width:auto; }
+  .graph-browser > div { width: 100%; justify-content: flex-end; }
+  .graph-browser > div > span { margin-right: auto; }
+  .edge-labels-toggle, .browsing-graph > .edge-labels-toggle { bottom: 6px; right: 6px; }
+  .detail-panel-header, .detail-content { padding: 8px 12px; }
+}
+@container (max-width: 490px) {
+  .graph-browser input { flex-basis:100%; }
+  .graph-browser .graph-scope-switch { width:100%; justify-content:space-between; }
+  .graph-browser .graph-scope-switch button { padding:4px; flex:1; }
+  .graph-browser .graph-paging { font-size:11px; gap:2px; }
+  .graph-browser .graph-paging button { margin-left:2px; padding:3px 6px; }
+}
+@container (max-height: 370px) {
+  .browsing-graph .graph-browser input, .browsing-graph .graph-browser .graph-paging,
+  .browsing-graph .graph-scope, .browsing-graph > .edge-labels-toggle { display:none; }
+  .browsing-graph .graph-browser { padding-block:4px; }
+  .browsing-graph .graph-browser .graph-scope-switch { width:100%; }
+  .browsing-graph .graph-browser .graph-scope-switch button { flex:1; }
+}
+</style>
 
 <style scoped>
 .graph-panel {
@@ -987,6 +1293,21 @@ onUnmounted(() => {
   width: 100%;
   height: 100%;
 }
+
+.browsing-graph {
+  display: flex;
+  flex-direction: column;
+}
+
+.browsing-graph > .panel-header {
+  position: static;
+  flex-shrink: 0;
+  background: #fff;
+}
+
+.browsing-graph > .graph-browser { flex-shrink: 0; }
+.browsing-graph > .graph-container { flex: 1; height: auto; min-height: 0; position: relative; }
+.browsing-graph > .edge-labels-toggle { top: auto; bottom: 24px; }
 
 .graph-view, .graph-svg {
   width: 100%;
@@ -1311,23 +1632,24 @@ input:checked + .slider:before {
 /* Building hint */
 .graph-building-hint {
   position: absolute;
-  bottom: 160px; /* Moved up from 80px */
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(0, 0, 0, 0.65);
-  backdrop-filter: blur(8px);
-  color: #fff;
-  padding: 10px 20px;
-  border-radius: 30px;
-  font-size: 13px;
+  top: 10px;
+  right: 12px;
+  background: #fff;
+  color: #364353;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-size: 11px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 6px;
+  pointer-events: none;
   font-weight: 500;
-  letter-spacing: 0.5px;
-  z-index: 100;
+  z-index: 2;
+}
+.graph-panel:not(.browsing-graph) .graph-building-hint { top: 65px; left: 12px; right: auto; }
+@container (max-width: 430px) {
+  .graph-container:has(.graph-building-hint) .graph-scope { display:none; }
+  .browsing-graph .graph-building-hint { top:2px; left:3px; right:auto; }
 }
 
 .memory-icon-wrapper {
@@ -1338,58 +1660,14 @@ input:checked + .slider:before {
 }
 
 .memory-icon {
-  width: 18px;
-  height: 18px;
+  width: 15px;
+  height: 15px;
   color: #4CAF50;
 }
 
 @keyframes breathe {
   0%, 100% { opacity: 0.7; transform: scale(1); filter: drop-shadow(0 0 2px rgba(76, 175, 80, 0.3)); }
   50% { opacity: 1; transform: scale(1.15); filter: drop-shadow(0 0 8px rgba(76, 175, 80, 0.6)); }
-}
-
-/* 模拟结束后的提示样式 */
-.graph-building-hint.finished-hint {
-  background: rgba(0, 0, 0, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.finished-hint .hint-icon-wrapper {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.finished-hint .hint-icon {
-  width: 18px;
-  height: 18px;
-  color: #FFF;
-}
-
-.finished-hint .hint-text {
-  flex: 1;
-  white-space: nowrap;
-}
-
-.hint-close-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  background: rgba(255, 255, 255, 0.2);
-  border: none;
-  border-radius: 50%;
-  cursor: pointer;
-  color: #FFF;
-  transition: all 0.2s;
-  margin-left: 8px;
-  flex-shrink: 0;
-}
-
-.hint-close-btn:hover {
-  background: rgba(255, 255, 255, 0.35);
-  transform: scale(1.1);
 }
 
 /* Loading spinner */
@@ -1517,5 +1795,50 @@ input:checked + .slider:before {
 .episode-tag.small {
   padding: 3px 6px;
   font-size: 9px;
+}
+
+
+.graph-labels { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
+.graph-labels :deep(button) {
+  position:absolute; display:block; margin:0; padding:0 3px; white-space:nowrap; overflow:hidden;
+  border:0; line-height:1.4; border-radius:3px; background:rgba(255,255,255,.94);
+  color:#3c4c5d; font:500 12px system-ui,sans-serif; pointer-events:auto; cursor:pointer;
+}
+.graph-labels :deep(button[hidden]) { display:none; }
+.graph-labels :deep(.company-tag) { font-weight:650; color:#131e29; background:#fff; }
+.graph-labels :deep(.relation-tag) { color:#80592b; background:#fffbf1; }
+.graph-labels :deep(button:hover), .graph-labels :deep(button:focus-visible) {
+  color:#111; box-shadow:0 0 0 1px #ff693d; z-index:2;
+}
+.zoom-tools { display:flex; }
+.zoom-tools .tool-btn { width:31px; padding:0; font-size:16px; }
+.zoom-tools .tool-btn:first-child { border-radius:5px 0 0 5px; }
+.zoom-tools .tool-btn:last-child { border-radius:0 5px 5px 0; margin-left:-1px; }
+.browsing-graph .graph-legend { left:12px; bottom:12px; padding:9px 12px; pointer-events:none; }
+.browsing-graph .graph-legend .legend-title { display:none; }
+.browsing-graph > .edge-labels-toggle { bottom:12px; right:12px; box-shadow:0 2px 7px #0000000b; }
+.graph-panel { background-image:radial-gradient(#d7dade 1px, transparent 1.2px); }
+@container (max-width: 600px) or (max-height: 350px) {
+  .graph-legend { display:none; }
+  .browsing-graph > .panel-header { padding:6px 9px; }
+  .header-tools { gap:4px; }
+  .tool-btn { padding:0 6px; font-size:12px; height:28px; }
+  .zoom-tools .tool-btn { width:27px; }
+  .browsing-graph > .edge-labels-toggle { bottom:5px; right:5px; padding:5px 8px; }
+}
+@container (max-width: 430px) {
+  .tool-btn .btn-text { display:none; }
+  .panel-title { font-size:12px; }
+  .graph-scope { top:2px; left:3px; }
+  .header-tools { gap:3px; }
+  .tool-btn { padding:0 5px; }
+}
+@container (max-width: 350px) {
+  .zoom-tools .tool-btn { width:24px; }
+  .header-tools { gap:2px; }
+  .panel-title { font-size:11px; }
+  .graph-browser .graph-scope-switch button { padding-inline:2px; font-size:11px; }
+  .graph-scope-switch small { font-size:9px; }
+  .tool-btn { padding:0 4px; }
 }
 </style>

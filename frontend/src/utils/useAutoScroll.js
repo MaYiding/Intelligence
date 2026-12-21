@@ -42,7 +42,7 @@ export function useAutoScroll() {
     if (!containerRef.value || isUserScrolled.value) return
     containerRef.value.scrollTo({
       top: containerRef.value.scrollHeight,
-      behavior: 'smooth'
+      behavior: 'instant'
     })
   }
 
@@ -51,7 +51,7 @@ export function useAutoScroll() {
     isUserScrolled.value = false
     containerRef.value.scrollTo({
       top: containerRef.value.scrollHeight,
-      behavior: 'smooth'
+      behavior: 'instant'
     })
   }
 
@@ -60,7 +60,7 @@ export function useAutoScroll() {
     isUserScrolled.value = false
     containerRef.value.scrollTo({
       top: 0,
-      behavior: 'smooth'
+      behavior: 'instant'
     })
   }
 

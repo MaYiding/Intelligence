@@ -3,8 +3,8 @@
  * 函数签名与 mock 实现一一对应，返回同样的响应结构。
  *
  * - 情报入库（Step 1）走 /intel 与 /graph 接口，是本仓库新写的部分；
- * - 模拟与报告沿用 MiroFish 原后端的接口路径（/simulation、/report），
- *   这两个阶段接入真实后端之前，请求会得到后端明确的「尚未接入」错误，不会返回假数据。
+ * - 模拟与报告使用后端接口（/simulation、/report），
+ *   这些阶段需要配置生成模型。
  */
 import { request, failure, sleep } from './http'
 
@@ -27,6 +27,17 @@ export const getHealth = () => request('/health', { timeoutMs: 8000 })
 /** 企业语料库：{ companies: [{ slug, name, article_count, first_published_at, last_published_at }] } */
 export const getCorpusCompanies = () => request('/intel/corpus/companies', { timeoutMs: 15000 })
 
+export const listProjects = () => request('/intel/projects', { query: { limit: 8 } })
+
+export const createIntelligenceProject = (formData) =>
+  request('/intel/projects', { method: 'POST', body: formData, timeoutMs: 300000 })
+
+export const appendProjectDocuments = (projectId, files) => {
+  const formData = new FormData()
+  files.forEach(file => formData.append('files', file))
+  return request(`/intel/projects/${enc(projectId)}/documents`, { method: 'POST', body: formData, timeoutMs: 300000 })
+}
+
 // ---------------- 情报入库（Step 1） ----------------
 
 /**
@@ -35,11 +46,7 @@ export const getCorpusCompanies = () => request('/intel/corpus/companies', { tim
  * 期间通过 onProgress({ message, stages, project }) 回传进度与各子步状态。
  */
 export async function generateOntology(formData, onProgress) {
-  const created = await request('/intel/projects', {
-    method: 'POST',
-    body: formData,
-    timeoutMs: 300000,
-  })
+  const created = await createIntelligenceProject(formData)
   if (!created.success) return created
 
   const projectId = created.data?.project_id
@@ -70,10 +77,15 @@ export function getTaskStatus(taskId) {
   return request(`/intel/tasks/${enc(taskId)}`)
 }
 
-/** 情报网络图数据，结构与 MiroFish 原图谱一致（nodes / edges / node_count / edge_count） */
+/** 情报网络图数据，包含节点、关系及统计（nodes / edges / node_count / edge_count） */
 export function getGraphData(graphId) {
   return request(`/graph/data/${enc(graphId)}`)
 }
+
+export const getProcessingTrace = id => request(`/intel/projects/${enc(id)}/trace`, { timeoutMs: 90000 })
+export const getArchiveReview = id => request(`/intel/projects/${enc(id)}/review`, { timeoutMs: 60000 })
+
+export const getEvidence = (graphId, id) => request(`/graph/${enc(graphId)}/evidence/${enc(id)}`)
 
 /**
  * 模拟过程中的图谱。情报网络本身不随模拟进度变化，直接返回当前图谱；
@@ -179,7 +191,7 @@ export const getEnvStatus = (data = {}) =>
   withId(data, id => request('/simulation/env-status', { method: 'POST', body: { ...(data || {}), simulation_id: id } }))
 
 export const interviewAgents = (data = {}) =>
-  request('/simulation/interview', { method: 'POST', body: data })
+  request('/simulation/interview', { method: 'POST', body: data, timeoutMs: 180000 })
 
 export const getSimulationHistory = (limit = 50) =>
   request('/simulation/history', { query: { limit } })
@@ -202,4 +214,4 @@ export const getReport = (reportId) =>
   request(`/report/${enc(reportId)}`)
 
 export const chatWithReport = (data = {}) =>
-  request('/report/chat', { method: 'POST', body: data })
+  request('/report/chat', { method: 'POST', body: data, timeoutMs: 120000 })

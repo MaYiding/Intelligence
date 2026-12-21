@@ -7,16 +7,16 @@ defineProps<{
 
 <template>
   <router-link v-if="to" :to="to" class="logo" :class="{ dark }">
-    mirofish.AI
+    情报推演
   </router-link>
   <span v-else class="logo" :class="{ dark }">
-    mirofish.AI
+    情报推演
   </span>
 </template>
 
 <style scoped>
 .logo {
-  font-family: 'Inconsolata', monospace;
+  font-family: system-ui, sans-serif;
   font-size: 1.5rem;
   font-weight: 700;
   color: #FFF;

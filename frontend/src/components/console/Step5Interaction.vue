@@ -2,107 +2,43 @@
   <div class="interaction-panel">
     <!-- Main Split Layout -->
     <div class="main-split-layout">
-      <!-- LEFT PANEL: Report Style -->
-      <div class="left-panel report-style" ref="leftPanel">
-        <div v-if="reportOutline" class="report-content-wrapper">
-          <!-- Report Header -->
-          <div class="report-header-block">
-            <div class="report-meta">
-              <span class="report-tag">推演报告</span>
-              <span class="report-id">ID: {{ reportId || 'REF-2024-X92' }}</span>
-            </div>
-            <h1 class="main-title">{{ reportOutline.title }}</h1>
-            <p class="sub-title">{{ reportOutline.summary }}</p>
-            <div class="header-divider"></div>
-          </div>
-
-          <!-- 章节 List -->
-          <div class="sections-list">
-            <div 
-              v-for="(section, idx) in reportOutline.sections" 
-              :key="idx"
-              class="report-section-item"
-              :class="{ 
-                'is-active': currentSectionIndex === idx + 1,
-                'is-completed': isSectionCompleted(idx + 1),
-                'is-pending': !isSectionCompleted(idx + 1) && currentSectionIndex !== idx + 1
-              }"
-            >
-              <div class="section-header-row" @click="toggleSectionCollapse(idx)" :class="{ 'clickable': isSectionCompleted(idx + 1) }">
-                <span class="section-number">{{ String(idx + 1).padStart(2, '0') }}</span>
-                <h3 class="section-title">{{ section.title }}</h3>
-                <svg 
-                  v-if="isSectionCompleted(idx + 1)" 
-                  class="collapse-icon" 
-                  :class="{ 'is-collapsed': collapsed章节.has(idx) }"
-                  viewBox="0 0 24 24" 
-                  width="20" 
-                  height="20" 
-                  fill="none" 
-                  stroke="currentColor" 
-                  stroke-width="2"
-                >
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </div>
-              
-              <div class="section-body" v-show="!collapsed章节.has(idx)">
-                <!-- Completed Content -->
-                <div v-if="generated章节[idx + 1]" class="generated-content" v-html="renderMarkdown(generated章节[idx + 1])"></div>
-                
-                <!-- Loading State -->
-                <div v-else-if="currentSectionIndex === idx + 1" class="loading-state">
-                  <div class="loading-icon">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                      <circle cx="12" cy="12" r="10" stroke-width="4" stroke="#E5E7EB"></circle>
-                      <path d="M12 2a10 10 0 0 1 10 10" stroke-width="4" stroke="#4B5563" stroke-linecap="round"></path>
-                    </svg>
-                  </div>
-                  <span class="loading-text">正在生成{{ section.title }}...</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Waiting State -->
-        <div v-if="!reportOutline" class="waiting-placeholder">
-          <div class="waiting-animation">
-            <div class="waiting-ring"></div>
-            <div class="waiting-ring"></div>
-            <div class="waiting-ring"></div>
-          </div>
-          <span class="waiting-text">等待报告智能体…</span>
-        </div>
+      <div class="left-panel report-style">
+        <ReportArticle :report="report" :graph-id="graphId" />
       </div>
-
       <!-- RIGHT PANEL: Interaction Interface -->
       <div class="right-panel" ref="rightPanel">
-        <!-- Unified Action Bar - Professional Design -->
+        <div class="interaction-nav">
+          <RouterLink :to="{ name: 'Report', params: { reportId } }">查看完整报告</RouterLink>
+          <span v-if="!isLive">离线演示仅支持示例问题</span>
+        </div>
+        <HistoryNotice :simulation="simulation" />
+        <p v-if="profileError" class="survey-error-banner" role="alert">{{ profileError }}
+          <button type="button" @click="loadProfiles">重新读取角色</button>
+        </p>
         <div class="action-bar">
         <div class="action-bar-header">
           <svg class="action-bar-icon" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.5">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
           </svg>
           <div class="action-bar-text">
-            <span class="action-bar-title">Interactive 工具</span>
-            <span class="action-bar-subtitle mono">{{ profiles.length }} agents available</span>
+            <span class="action-bar-title">互动工具</span>
+            <span class="action-bar-subtitle mono">{{ profiles.length }} 个推演角色</span>
           </div>
         </div>
           <div class="action-bar-tabs">
             <button 
-              class="tab-pill"
+              class="tab-pill" :disabled="isSending"
               :class="{ active: activeTab === 'chat' && chatTarget === 'report_agent' }"
               @click="selectReportAgentChat"
             >
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path>
               </svg>
-              <span>与报告智能体对话</span>
+              <span>报告问答</span>
             </button>
             <div class="agent-dropdown" v-if="profiles.length > 0">
               <button 
-                class="tab-pill agent-pill"
+                class="tab-pill agent-pill" :disabled="isSending"
                 :class="{ active: activeTab === 'chat' && chatTarget === 'agent' }"
                 @click="toggleAgentDropdown"
               >
@@ -110,30 +46,33 @@
                   <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
                   <circle cx="12" cy="7" r="4"></circle>
                 </svg>
-                <span>{{ selectedAgent ? selectedAgent.username : '与世界中任意个体对话' }}</span>
+                <span>{{ selectedAgent ? selectedAgent.name : '选择角色' }}</span>
                 <svg class="dropdown-arrow" :class="{ open: showAgentDropdown }" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
               </button>
               <div v-if="showAgentDropdown" class="dropdown-menu">
-                <div class="dropdown-header">选择对话对象</div>
-                <div 
-                  v-for="(agent, idx) in profiles" 
+                <div class="dropdown-header">
+                  <input v-model.trim="chatSearch" type="search" aria-label="搜索对话角色" placeholder="姓名、职业或 MBTI" @keydown.esc="showAgentDropdown=false">
+                  <p v-if="!chatPeople.length">没有匹配的角色</p>
+                </div>
+                <button type="button"
+                  v-for="{agent,idx} in chatPeople"
                   :key="idx"
                   class="dropdown-item"
                   @click="selectAgent(agent, idx)"
                 >
-                  <div class="agent-avatar">{{ (agent.username || 'A')[0] }}</div>
+                  <div class="agent-avatar">{{ (agent.name || 'A')[0] }}</div>
                   <div class="agent-info">
-                    <span class="agent-name">{{ agent.username }}</span>
-                    <span class="agent-role">{{ agent.profession || '未知职业' }}</span>
+                    <span class="agent-name">{{ agent.name }}</span>
+                    <span class="agent-role">{{ agent.profession || agent.focus }} {{ agent.mbti }}</span>
                   </div>
-                </div>
+                </button>
               </div>
             </div>
             <div class="tab-divider"></div>
             <button 
-              class="tab-pill survey-pill"
+              class="tab-pill survey-pill" :disabled="isSending"
               :class="{ active: activeTab === 'survey' }"
               @click="selectSurveyTab"
             >
@@ -141,7 +80,7 @@
                 <path d="M9 11l3 3L22 4"></path>
                 <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
               </svg>
-              <span>发送问卷调查到世界中</span>
+              <span>多角色问卷</span>
             </button>
           </div>
         </div>
@@ -149,69 +88,11 @@
         <!-- Chat Mode -->
         <div v-if="activeTab === 'chat'" class="chat-container">
 
-          <!-- Report Agent 工具 Card -->
           <div v-if="chatTarget === 'report_agent'" class="report-agent-tools-card">
             <div class="tools-card-header">
-              <div class="tools-card-avatar">R</div>
               <div class="tools-card-info">
-                <div class="tools-card-name">报告智能体对话</div>
-                <div class="tools-card-subtitle">报告生成智能体的快速对话版本，可调用 4 种专业工具，拥有MiroFish的完整记忆</div>
-              </div>
-              <button class="tools-card-toggle" @click="show工具Detail = !show工具Detail">
-                <svg :class="{ 'is-expanded': show工具Detail }" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                  <polyline points="6 9 12 15 18 9"></polyline>
-                </svg>
-              </button>
-            </div>
-            <div v-if="show工具Detail" class="tools-card-body">
-              <div class="tools-grid">
-                <div class="tool-item tool-purple">
-                  <div class="tool-icon-wrapper">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.5V17a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1v-2.5A7 7 0 0 0 12 2z"></path>
-                    </svg>
-                  </div>
-                  <div class="tool-content">
-                    <div class="tool-name">InsightForge 深度归因</div>
-                    <div class="tool-desc">对齐现实世界种子数据与模拟环境状态，结合全局/局部记忆机制，提供跨时空的深度归因分析</div>
-                  </div>
-                </div>
-                <div class="tool-item tool-blue">
-                  <div class="tool-icon-wrapper">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                      <circle cx="12" cy="12" r="10"></circle>
-                      <path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-                    </svg>
-                  </div>
-                  <div class="tool-content">
-                    <div class="tool-name">PanoramaSearch 全景追踪</div>
-                    <div class="tool-desc">基于图结构的广度遍历算法，重构事件传播路径，捕获全量信息流动的拓扑结构</div>
-                  </div>
-                </div>
-                <div class="tool-item tool-orange">
-                  <div class="tool-icon-wrapper">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-                    </svg>
-                  </div>
-                  <div class="tool-content">
-                    <div class="tool-name">QuickSearch 快速检索</div>
-                    <div class="tool-desc">基于情报网络的即时查询接口，用于快速提取具体的节点属性与离散事实</div>
-                  </div>
-                </div>
-                <div class="tool-item tool-green">
-                  <div class="tool-icon-wrapper">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
-                      <circle cx="9" cy="7" r="4"></circle>
-                      <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path>
-                    </svg>
-                  </div>
-                  <div class="tool-content">
-                    <div class="tool-name">InterviewSubAgent 虚拟访谈</div>
-                    <div class="tool-desc">自主式访谈，能够并行与模拟世界中个体进行多轮对话，采集非结构化的观点数据与心理状态</div>
-                  </div>
-                </div>
+                <div class="tools-card-name">报告智能体</div>
+                <div class="tools-card-subtitle">{{ isLive ? '结合本轮报告、原文证据和对话上下文回答。' : '内置案例问答' }}</div>
               </div>
             </div>
           </div>
@@ -219,15 +100,15 @@
           <!-- Agent Profile Card -->
           <div v-if="chatTarget === 'agent' && selectedAgent" class="agent-profile-card">
             <div class="profile-card-header">
-              <div class="profile-card-avatar">{{ (selectedAgent.username || 'A')[0] }}</div>
+              <div class="profile-card-avatar">{{ (selectedAgent.name || 'A')[0] }}</div>
               <div class="profile-card-info">
-                <div class="profile-card-name">{{ selectedAgent.username }}</div>
+                <div class="profile-card-name">{{ selectedAgent.name }}</div>
                 <div class="profile-card-meta">
-                  <span v-if="selectedAgent.name" class="profile-card-handle">@{{ selectedAgent.name }}</span>
+                  <span v-if="selectedAgent.mbti" class="profile-card-handle">{{ selectedAgent.mbti }}</span>
                   <span class="profile-card-profession">{{ selectedAgent.profession || '未知职业' }}</span>
                 </div>
               </div>
-              <button class="profile-card-toggle" @click="showFullProfile = !showFullProfile">
+              <button class="profile-card-toggle" aria-label="查看角色资料" :aria-expanded="showFullProfile" @click="showFullProfile = !showFullProfile">
                 <svg :class="{ 'is-expanded': showFullProfile }" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
                   <polyline points="6 9 12 15 18 9"></polyline>
                 </svg>
@@ -237,6 +118,8 @@
               <div class="profile-card-bio">
                 <div class="profile-card-label">简介</div>
                 <p>{{ selectedAgent.bio }}</p>
+                <p v-if="selectedAgent.activity_window">活跃时段 {{ selectedAgent.activity_window }} · {{ selectedAgent.stance }}</p>
+                <p v-if="selectedAgent.question">{{ selectedAgent.question }}</p>
               </div>
             </div>
           </div>
@@ -250,7 +133,7 @@
                 </svg>
               </div>
               <p class="empty-text">
-                {{ chatTarget === 'report_agent' ? '与 Report Agent 对话，深入了解报告内容' : '与模拟个体对话，了解他们的观点' }}
+                {{ chatTarget === 'report_agent' ? '向报告智能体追问结论和原文依据' : '向当前角色追问本轮判断' }}
               </p>
             </div>
             <div
@@ -262,21 +145,23 @@
               <div class="message-avatar">
                 <span v-if="msg.role === 'user'">U</span>
                 <span v-else-if="msg.isError">!</span>
-                <span v-else>{{ msg.role === 'assistant' && chatTarget === 'report_agent' ? 'R' : (selectedAgent?.username?.[0] || 'A') }}</span>
+                <span v-else>{{ msg.role === 'assistant' && chatTarget === 'report_agent' ? 'R' : (selectedAgent?.name?.[0] || 'A') }}</span>
               </div>
               <div class="message-content">
                 <div class="message-header">
                   <span class="sender-name">
-                    {{ msg.isError ? '系统提示' : (msg.role === 'user' ? 'You' : (chatTarget === 'report_agent' ? 'Report Agent' : (selectedAgent?.username || 'Agent'))) }}
+                    {{ msg.isError ? '系统提示' : (msg.role === 'user' ? '你' : (chatTarget === 'report_agent' ? '报告智能体' : (selectedAgent?.name || '模拟角色'))) }}
                   </span>
                   <span class="message-time">{{ formatTime(msg.timestamp) }}</span>
                 </div>
-                <div class="message-text" v-html="renderMarkdown(msg.content)"></div>
+                <EvidenceReferences :graph-id="graphId" :ids="msg.citations" :labels="answerLabels(msg.citations)">
+                  <div class="message-text" v-html="renderMarkdown(msg.content, { labels: answerLabels(msg.citations) })"></div>
+                </EvidenceReferences>
               </div>
             </div>
             <div v-if="isSending" class="chat-message assistant">
               <div class="message-avatar">
-                <span>{{ chatTarget === 'report_agent' ? 'R' : (selectedAgent?.username?.[0] || 'A') }}</span>
+                <span>{{ chatTarget === 'report_agent' ? 'R' : (selectedAgent?.name?.[0] || 'A') }}</span>
               </div>
               <div class="message-content">
                 <div class="typing-indicator">
@@ -289,20 +174,29 @@
           </div>
 
           <!-- Chat Input -->
+          <label v-if="!isLive && demoQuestion?.length" class="example-picker">示例问题
+            <select aria-label="选择示例问题" v-model="chatInput" :disabled="isSending">
+              <option value="">选择已生成的问题</option>
+              <option v-for="q in demoQuestion" :key="q" :value="q">{{ q }}</option>
+            </select>
+            <button type="button" :disabled="isSending" @click="chatInput=demoQuestion[0]">填入示例问题</button>
+          </label>
           <div class="chat-input-area">
             <textarea 
               v-model="chatInput"
               class="chat-input"
-              placeholder="输入您的问题..."
+              :placeholder="isLive ? '输入问题，按 Enter 发送' : '从上方选择一个示例问题'"
+              :readonly="!isLive" maxlength="4000"
               @keydown.enter.exact.prevent="sendMessage"
-              :disabled="isSending || (!selectedAgent && chatTarget === 'agent')"
-              rows="1"
+              :disabled="!simulationId || isSending || (!selectedAgent && chatTarget === 'agent')"
+              :rows="isLive ? 2 : 3"
               ref="chatInputRef"
             ></textarea>
             <button 
               class="send-btn"
+              aria-label="发送问题"
               @click="sendMessage"
-              :disabled="!chatInput.trim() || isSending || (!selectedAgent && chatTarget === 'agent')"
+              :disabled="!simulationId || !chatInput.trim() || isSending || (!selectedAgent && chatTarget === 'agent')"
             >
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
                 <line x1="22" y1="2" x2="11" y2="13"></line>
@@ -316,15 +210,17 @@
         <div v-if="activeTab === 'survey'" class="survey-container">
           <!-- Survey Setup -->
           <div v-if="showSurveySetup" class="survey-setup">
-              <div class="survey-setup-body">
+              <div class="survey-setup-body" :inert="isSurveying">
                 <div class="setup-section">
                   <div class="section-header">
                     <span class="section-title">选择调查对象</span>
                     <span class="selection-count">已选 {{ selectedAgents.size }} / {{ profiles.length }}</span>
                   </div>
+                  <input v-model.trim="surveySearch" class="survey-search" type="search" aria-label="搜索问卷角色" placeholder="按姓名、职业、MBTI 或关注点筛选">
+                  <p v-if="!surveyPeople.length">没有匹配的角色</p>
                   <div class="agents-grid">
                     <label
-                      v-for="(agent, idx) in profiles"
+                      v-for="{agent,idx} in surveyPeople"
                       :key="idx"
                       class="agent-checkbox"
                       :class="{ checked: selectedAgents.has(idx) }"
@@ -334,10 +230,10 @@
                         :checked="selectedAgents.has(idx)"
                         @change="toggleAgentSelection(idx)"
                       >
-                      <div class="checkbox-avatar">{{ (agent.username || 'A')[0] }}</div>
+                      <div class="checkbox-avatar">{{ (agent.name || 'A')[0] }}</div>
                       <div class="checkbox-info">
-                        <span class="checkbox-name">{{ agent.username }}</span>
-                        <span class="checkbox-role">{{ agent.profession || '未知职业' }}</span>
+                        <span class="checkbox-name">{{ agent.name }}</span>
+                        <span class="checkbox-role">{{ agent.profession || agent.focus }} {{ agent.mbti }}</span>
                       </div>
                       <div class="checkbox-indicator">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3">
@@ -347,7 +243,7 @@
                     </label>
                   </div>
                   <div class="selection-actions">
-                    <button class="action-link" @click="selectAllAgents">全选</button>
+                    <button class="action-link" @click="selectAllAgents">{{ surveySearch ? `选择匹配的 ${surveyPeople.length} 人` : '全选' }}</button>
                     <span class="action-divider">|</span>
                     <button class="action-link" @click="clearAgentSelection">清空</button>
                   </div>
@@ -356,11 +252,20 @@
                 <div class="setup-section">
                   <div class="section-header">
                     <span class="section-title">问卷问题</span>
+                    <button v-if="!isLive && demoQuestions.role" type="button" class="action-link"
+                      @click="surveyQuestion = demoQuestions.role[0]">填入示例问题</button>
                   </div>
+                  <label v-if="!isLive" class="example-picker">问卷示例
+                    <select v-model="surveyQuestion" aria-label="选择问卷示例" :disabled="isSurveying">
+                      <option value="">选择已生成的问题</option>
+                      <option v-for="q in demoQuestions.role" :key="q" :value="q">{{ q }}</option>
+                    </select>
+                  </label>
                   <textarea
                     v-model="surveyQuestion"
                     class="survey-input"
-                    placeholder="输入您想问所有被选中对象的问题..."
+                    :placeholder="isLive ? '输入要向所选角色提出的问题' : '点击填入示例问题'"
+                    :readonly="!isLive || isSurveying" maxlength="4000"
                     rows="3"
                   ></textarea>
                 </div>
@@ -371,7 +276,7 @@
                     :disabled="selectedAgents.size === 0 || !surveyQuestion.trim() || isSurveying"
                     @click="submitSurvey"
                   >
-                    <span v-if="isSurveying" class="loading-spinner"></span>
+                    <span v-if="isSurveying" role="status">已收到 {{ received }} / {{ selectedAgents.size }} 份</span>
                     <span v-else>发送问卷</span>
                   </button>
                   <button v-if="surveyResults.length > 0" class="survey-cancel-btn" @click="cancelNewSurvey">
@@ -414,7 +319,7 @@
                   <div class="result-avatar">{{ (result.agent_name || 'A')[0] }}</div>
                   <div class="result-info">
                     <span class="result-name">{{ result.agent_name }}</span>
-                    <span class="result-role">{{ result.profession || '未知职业' }}</span>
+                    <span v-if="result.profession !== result.agent_name" class="result-role">{{ result.profession || '未知职业' }}</span>
                   </div>
                 </div>
                 <div class="result-question">
@@ -425,7 +330,9 @@
                   </svg>
                   <span>{{ result.question }}</span>
                 </div>
-                <div class="result-answer" v-html="renderMarkdown(result.answer)"></div>
+                <EvidenceReferences :graph-id="graphId" :ids="result.citations" :labels="answerLabels(result.citations)">
+                  <div class="result-answer" v-html="renderMarkdown(result.answer, { labels: answerLabels(result.citations) })"></div>
+                </EvidenceReferences>
               </div>
             </div>
             <div class="results-footer">
@@ -445,13 +352,19 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { chatWithReport, getReport, getAgentLog, interviewAgents, getSimulationProfilesRealtime } from '@/api'
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { apiMode, chatWithReport, interviewAgents, getSimulationProfilesRealtime, getDemoQuestions } from '@/api'
 import { renderMarkdown } from '../../utils/markdown'
+import EvidenceReferences from './EvidenceReferences.vue'
+import ReportArticle from './ReportArticle.vue'
+import HistoryNotice from './HistoryNotice.vue'
 
 const props = defineProps({
+  report: Object,
+  simulation: Object,
   reportId: String,
-  simulationId: String
+  simulationId: String,
+  graphId: String
 })
 
 const emit = defineEmits(['add-log', 'update-status'])
@@ -462,8 +375,10 @@ const chatTarget = ref('report_agent')
 const showAgentDropdown = ref(false)
 const selectedAgent = ref(null)
 const selectedAgentIndex = ref(null)
-const showFullProfile = ref(true)
-const showToolsDetail = ref(true)
+const showFullProfile = ref(false)
+const isLive = apiMode === 'live'
+const demoQuestions = ref({})
+const demoQuestion = computed(() => demoQuestions.value[chatTarget.value === 'report_agent' ? 'report' : 'role'])
 
 // Chat State
 const chatInput = ref('')
@@ -477,103 +392,63 @@ const chatInputRef = ref(null)
 const selectedAgents = ref(new Set())
 const surveyQuestion = ref('')
 const surveyResults = ref([])
+let pendingSurvey = null
 const isSurveying = ref(false)
 const showSurveySetup = ref(true)
 const surveyError = ref('')
 const surveyResultsRef = ref(null)
 const isSurveyResultsScrolled = ref(false)
 
-// Report Data
-const reportOutline = ref(null)
-const generatedSections = ref({})
-const collapsedSections = ref(new Set())
-const currentSectionIndex = ref(null)
 const profiles = ref([])
-
-// Helper Methods
-const isSectionCompleted = (sectionIndex) => {
-  return !!generatedSections.value[sectionIndex]
+const received = ref(0)
+const chatSearch = ref(''), surveySearch = ref('')
+function peopleMatching(text) {
+  const q = text.toLocaleLowerCase()
+  return profiles.value.map((agent,idx) => ({agent,idx})).filter(({agent}) =>
+    !q || [agent.name,agent.profession,agent.mbti,agent.focus,agent.bio,agent.stance].filter(Boolean)
+      .some(v => v.toLocaleLowerCase().includes(q)))
 }
+const chatPeople = computed(() => peopleMatching(chatSearch.value))
+const surveyPeople = computed(() => peopleMatching(surveySearch.value))
+let mounted = true
+const profileError = ref('')
+const drafts = new Map()
+const currentTarget = () => selectedAgentIndex.value === null ? 'report_agent' : 'agent_' + selectedAgentIndex.value
 
-// Refs
-const leftPanel = ref(null)
-const rightPanel = ref(null)
-
-// Methods
 const addLog = (msg) => {
   emit('add-log', msg)
 }
 
-const toggleSectionCollapse = (idx) => {
-  if (!generatedSections.value[idx + 1]) return
-  const newSet = new Set(collapsedSections.value)
-  if (newSet.has(idx)) {
-    newSet.delete(idx)
-  } else {
-    newSet.add(idx)
-  }
-  collapsedSections.value = newSet
-}
-
-const selectChatTarget = (target) => {
-  chatTarget.value = target
-  if (target === 'report_agent') {
-    showAgentDropdown.value = false
-  }
-}
-
-// 保存当前对话记录到缓存
 const saveChatHistory = () => {
-  if (chatHistory.value.length === 0) return
-  
-  if (chatTarget.value === 'report_agent') {
-    chatHistoryCache.value['report_agent'] = [...chatHistory.value]
-  } else if (selectedAgentIndex.value !== null) {
-    chatHistoryCache.value[`agent_${selectedAgentIndex.value}`] = [...chatHistory.value]
-  }
+  const key = currentTarget()
+  chatHistoryCache.value[key] = chatHistory.value
+  drafts.set(key, chatInput.value)
 }
 
-const selectReportAgentChat = () => {
-  // 保存当前对话记录
+const selectAgent = (agent, idx) => {
+  if (isSending.value) return
   saveChatHistory()
-  
   activeTab.value = 'chat'
-  chatTarget.value = 'report_agent'
-  selectedAgent.value = null
-  selectedAgentIndex.value = null
+  selectedAgent.value = agent
+  selectedAgentIndex.value = idx
+  chatTarget.value = agent ? 'agent' : 'report_agent'
   showAgentDropdown.value = false
-  
-  // 恢复 Report Agent 的对话记录
-  chatHistory.value = chatHistoryCache.value['report_agent'] || []
+  showFullProfile.value = false
+  chatHistory.value = chatHistoryCache.value[currentTarget()] || []
+  chatInput.value = drafts.get(currentTarget()) || ''
+  scrollToBottom()
 }
+
+const selectReportAgentChat = () => selectAgent(null, null)
 
 const selectSurveyTab = () => {
+  saveChatHistory()
   activeTab.value = 'survey'
-  selectedAgent.value = null
-  selectedAgentIndex.value = null
   showAgentDropdown.value = false
 }
 
 const toggleAgentDropdown = () => {
   showAgentDropdown.value = !showAgentDropdown.value
-  if (showAgentDropdown.value) {
-    activeTab.value = 'chat'
-    chatTarget.value = 'agent'
-  }
-}
-
-const selectAgent = (agent, idx) => {
-  // 保存当前对话记录
-  saveChatHistory()
-  
-  selectedAgent.value = agent
-  selectedAgentIndex.value = idx
-  chatTarget.value = 'agent'
-  showAgentDropdown.value = false
-  
-  // 恢复该 Agent 的对话记录
-  chatHistory.value = chatHistoryCache.value[`agent_${idx}`] || []
-  addLog(`选择对话对象: ${agent.username}`)
 }
 
 const formatTime = (timestamp) => {
@@ -590,10 +465,26 @@ const formatTime = (timestamp) => {
 }
 
 
+// Keep report source numbers stable even if a reply only cites one source.
+function answerLabels(ids) {
+  let extra = 0
+  return (ids || []).map(id => {
+    const index = props.report.payload?.citations?.indexOf(id) ?? -1
+    return index < 0 ? '补充原文 ' + (++extra) : '报告证据 ' + (index + 1)
+  })
+}
+
+function historyEntry({ role, content, citations }) {
+  if (role !== 'assistant') return { role, content }
+  const labels = answerLabels(citations)
+  return { role, content: content.replace(/〔证据 (\d+)〕/g, (_, n) => '〔' + (labels[n - 1] || '原文') + '〕') }
+}
+
 // Chat Methods
 const sendMessage = async () => {
   if (!chatInput.value.trim() || isSending.value) return
   
+  showAgentDropdown.value = false
   const message = chatInput.value.trim()
   chatInput.value = ''
   
@@ -614,10 +505,12 @@ const sendMessage = async () => {
       await sendToAgent(message)
     }
   } catch (err) {
+    chatInput.value = message
+    chatHistory.value.at(-1).failed = true
     addLog(`发送失败: ${err.message}`)
     chatHistory.value.push({
       role: 'assistant',
-      content: '当前模拟会话可能已结束或不可用，请返回重新开始模拟后再试。',
+      content: err.message || '发送失败，请重试。',
       timestamp: new Date().toISOString(),
       isError: true
     })
@@ -630,19 +523,18 @@ const sendMessage = async () => {
 }
 
 const sendToReportAgent = async (message) => {
-  addLog(`向 Report Agent 发送: ${message.substring(0, 50)}...`)
+  addLog(`向 报告智能体 发送: ${message.substring(0, 50)}...`)
   
   // Build chat history for API
   const historyForApi = chatHistory.value
-    .filter(msg => msg.role !== 'user' || msg.content !== message)
+    .slice(0, -1)
+    .filter(msg => !msg.isError && !msg.failed)
     .slice(-10) // Keep last 10 messages
-    .map(msg => ({
-      role: msg.role,
-      content: msg.content
-    }))
+    .map(historyEntry)
   
   const res = await chatWithReport({
     simulation_id: props.simulationId,
+    report_id: props.reportId,
     message: message,
     chat_history: historyForApi
   })
@@ -651,9 +543,10 @@ const sendToReportAgent = async (message) => {
     chatHistory.value.push({
       role: 'assistant',
       content: res.data.response || res.data.answer || '无响应',
+      citations: res.data.citations,
       timestamp: new Date().toISOString()
     })
-    addLog('Report Agent 已回复')
+    addLog('报告智能体 已回复')
   } else {
     throw new Error(res.error || '请求失败')
   }
@@ -664,25 +557,18 @@ const sendToAgent = async (message) => {
     throw new Error('请先选择一个模拟个体')
   }
   
-  addLog(`向 ${selectedAgent.value.username} 发送: ${message.substring(0, 50)}...`)
+  addLog(`向 ${selectedAgent.value.name} 发送: ${message.substring(0, 50)}...`)
   
-  // Build prompt with chat history
-  let prompt = message
-  if (chatHistory.value.length > 1) {
-    const historyContext = chatHistory.value
-      .filter(msg => msg.content !== message)
-      .slice(-6)
-      .map(msg => `${msg.role === 'user' ? '提问者' : '你'}：${msg.content}`)
-      .join('\n')
-    prompt = `以下是我们之前的对话：\n${historyContext}\n\n现在我的新问题是：${message}`
-  }
+  const history = chatHistory.value.slice(0, -1).filter(msg => !msg.isError && !msg.failed).slice(-6)
+    .map(historyEntry)
 
   const res = await interviewAgents({
     simulation_id: props.simulationId,
     interviews: [{
       agent_id: selectedAgentIndex.value,
-      prompt: prompt,
-      question: message
+      prompt: message,
+      question: message,
+      chat_history: history
     }]
   })
   
@@ -693,29 +579,27 @@ const sendToAgent = async (message) => {
     const resultsDict = resultData.results || resultData
     
     // 将对象字典转换为数组，优先获取 reddit 平台的回复
-    let responseContent = null
+    let agentResult = null
     const agentId = selectedAgentIndex.value
     
     if (typeof resultsDict === 'object' && !Array.isArray(resultsDict)) {
       // 优先使用 reddit 平台回复，其次 twitter
       const redditKey = `reddit_${agentId}`
       const twitterKey = `twitter_${agentId}`
-      const agentResult = resultsDict[redditKey] || resultsDict[twitterKey] || Object.values(resultsDict)[0]
-      if (agentResult) {
-        responseContent = agentResult.response || agentResult.answer
-      }
+      agentResult = resultsDict[redditKey] || resultsDict[twitterKey] || Object.values(resultsDict)[0]
     } else if (Array.isArray(resultsDict) && resultsDict.length > 0) {
       // 兼容数组格式
-      responseContent = resultsDict[0].response || resultsDict[0].answer
+      agentResult = resultsDict[0]
     }
-    
+    const responseContent = agentResult?.response || agentResult?.answer
     if (responseContent) {
       chatHistory.value.push({
         role: 'assistant',
         content: responseContent,
+        citations: agentResult.citations,
         timestamp: new Date().toISOString()
       })
-      addLog(`${selectedAgent.value.username} 已回复`)
+      addLog(`${selectedAgent.value.name} 已回复`)
     } else {
       throw new Error('无响应数据')
     }
@@ -744,8 +628,8 @@ const toggleAgentSelection = (idx) => {
 }
 
 const selectAllAgents = () => {
-  const newSet = new Set()
-  profiles.value.forEach((_, idx) => newSet.add(idx))
+  const newSet = new Set(selectedAgents.value)
+  surveyPeople.value.forEach(({idx}) => newSet.add(idx))
   selectedAgents.value = newSet
 }
 
@@ -758,6 +642,7 @@ const startNewSurvey = () => {
 }
 
 const cancelNewSurvey = () => {
+  surveyError.value = ''
   showSurveySetup.value = false
 }
 
@@ -766,133 +651,64 @@ const clearAgentSelection = () => {
 }
 
 const submitSurvey = async () => {
-  if (selectedAgents.value.size === 0 || !surveyQuestion.value.trim()) return
-  
+  if (!selectedAgents.value.size || !surveyQuestion.value.trim() || isSurveying.value) return
   isSurveying.value = true
+  received.value = 0
   surveyError.value = ''
-  addLog(`发送问卷给 ${selectedAgents.value.size} 个对象...`)
-  
-  try {
-    const question = surveyQuestion.value.trim()
-    const interviews = Array.from(selectedAgents.value).map(idx => ({
-      agent_id: idx,
-      prompt: question
-    }))
-    
-    const res = await interviewAgents({
-      simulation_id: props.simulationId,
-      interviews: interviews
-    })
-    
-    if (res.success && res.data) {
-      // 正确的数据路径: res.data.result.results 是一个对象字典
-      // 格式: {"twitter_0": {...}, "reddit_0": {...}, "twitter_1": {...}, ...}
-      const resultData = res.data.result || res.data
-      const resultsDict = resultData.results || resultData
-      
-      // 将对象字典转换为数组格式
-      const surveyResultsList = []
-      
-      for (const interview of interviews) {
-        const agentIdx = interview.agent_id
-        const agent = profiles.value[agentIdx]
-        
-        // 优先使用 reddit 平台回复，其次 twitter
-        let responseContent = '无响应'
-        
-        if (typeof resultsDict === 'object' && !Array.isArray(resultsDict)) {
-          const redditKey = `reddit_${agentIdx}`
-          const twitterKey = `twitter_${agentIdx}`
-          const agentResult = resultsDict[redditKey] || resultsDict[twitterKey]
-          if (agentResult) {
-            responseContent = agentResult.response || agentResult.answer || '无响应'
-          }
-        } else if (Array.isArray(resultsDict)) {
-          // 兼容数组格式
-          const matchedResult = resultsDict.find(r => r.agent_id === agentIdx)
-          if (matchedResult) {
-            responseContent = matchedResult.response || matchedResult.answer || '无响应'
-          }
-        }
-        
-        surveyResultsList.push({
-          agent_id: agentIdx,
-          agent_name: agent?.username || `Agent ${agentIdx}`,
-          profession: agent?.profession,
-          question: surveyQuestion.value.trim(),
-          answer: responseContent
-        })
+  const question = surveyQuestion.value.trim()
+  const ids = [...selectedAgents.value]
+  const retry = pendingSurvey && pendingSurvey.question === question &&
+    ids.every(id => pendingSurvey.failed.has(id))
+  const results = retry ? new Map(pendingSurvey.results) : new Map()
+  const order = retry ? pendingSurvey.order : ids
+  // Keep the live questionnaire responsive and retry only the affected people.
+  const queue = isLive ? ids.map(id => [id]) : [ids]
+  const worker = async () => {
+    while (queue.length && mounted) {
+      const batch = queue.shift()
+      let replies
+      try {
+        const response = await interviewAgents({ simulation_id:props.simulationId,
+          interviews:batch.map(id => ({agent_id:id,prompt:question})) })
+        replies = response.data?.result?.results
+      } catch {
+        // Only this batch failed. Other workers can complete and keep their replies.
       }
-      
-      surveyResults.value = surveyResultsList
-      showSurveySetup.value = false
-      addLog(`收到 ${surveyResults.value.length} 条回复`)
-    } else {
-      throw new Error(res.error || '请求失败')
+      if (!mounted) return
+      for (const id of batch) {
+        const agent = profiles.value[id]
+        const reply = replies?.['reddit_' + id] || replies?.['twitter_' + id]
+        if (!reply?.response) continue
+        results.set(id, { agent_id:id, agent_name:agent.name, profession:agent.profession, question,
+          answer:reply.response, citations:reply.citations })
+        received.value++
+      }
     }
+  }
+  try {
+    await Promise.all(Array.from({length:Math.min(8, queue.length)},worker))
+    if (!mounted) return
+    surveyResults.value = order.map(id => results.get(id)).filter(Boolean)
+    showSurveySetup.value = !results.size
+    const pending = order.filter(id => !results.has(id))
+    pendingSurvey = pending.length ? { question, order, results, failed: new Set(pending) } : null
+    if (pending.length) {
+      surveyError.value = pending.length + ' 名角色暂未回复。' + (results.size ? '已保留其他回答，重新发起时默认只重试未回复的角色。' : '请稍后重试。')
+      selectedAgents.value = new Set(pending)
+    }
+    addLog('收到 ' + results.size + ' 条问卷回复')
   } catch (err) {
-    addLog(`问卷发送失败: ${err.message}`)
-    surveyError.value = '当前模拟会话可能已结束或不可用，请返回重新开始模拟后再试。'
+    surveyError.value = err.message || '问卷请求失败'
   } finally {
     isSurveying.value = false
   }
 }
 
-// Load Report Data
-const loadReportData = async () => {
-  if (!props.reportId) return
-  
-  try {
-    addLog(`加载报告数据: ${props.reportId}`)
-    
-    // Get report info
-    const reportRes = await getReport(props.reportId)
-    if (reportRes.success && reportRes.data) {
-      // Load agent logs to get report outline and sections
-      await loadAgentLogs()
-    }
-  } catch (err) {
-    addLog(`加载报告失败: ${err.message}`)
-  }
-}
-
-const loadAgentLogs = async () => {
-  if (!props.reportId) return
-  
-  try {
-    const res = await getAgentLog(props.reportId, 0)
-    if (res.success && res.data) {
-      const logs = res.data.logs || []
-      
-      logs.forEach(log => {
-        if (log.action === 'planning_complete' && log.details?.outline) {
-          reportOutline.value = log.details.outline
-        }
-        
-        if (log.action === 'section_complete' && log.section_index < 100 && log.details?.content) {
-          generatedSections.value[log.section_index] = log.details.content
-        }
-      })
-      
-      addLog('报告数据加载完成')
-    }
-  } catch (err) {
-    addLog(`加载报告日志失败: ${err.message}`)
-  }
-}
-
 const loadProfiles = async () => {
-  if (!props.simulationId) return
-  
-  try {
-    const res = await getSimulationProfilesRealtime(props.simulationId, 'reddit')
-    if (res.success && res.data) {
-      profiles.value = res.data.profiles || []
-      addLog(`加载了 ${profiles.value.length} 个模拟个体`)
-    }
-  } catch (err) {
-    addLog(`加载模拟个体失败: ${err.message}`)
-  }
+  profileError.value = ''
+  const res = await getSimulationProfilesRealtime(props.simulationId, 'reddit')
+  if (res.success) profiles.value = (res.data.profiles || []).filter(p => p.entity_type!=='organization')
+  else profileError.value = res.error || '读取推演角色失败'
 }
 
 // Click outside to close dropdown
@@ -905,30 +721,30 @@ const handleClickOutside = (e) => {
 
 // Lifecycle
 onMounted(() => {
-  addLog('Step5 深度互动初始化')
-  loadReportData()
+  addLog('正在读取报告和推演角色…')
   loadProfiles()
+  if (!isLive) getDemoQuestions().then(result => { if (result.success) demoQuestions.value = result.data })
   document.addEventListener('click', handleClickOutside)
 })
 
 onUnmounted(() => {
+  mounted = false
   document.removeEventListener('click', handleClickOutside)
 })
 
-watch(() => props.reportId, (newId) => {
-  if (newId) {
-    loadReportData()
-  }
-}, { immediate: true })
-
-watch(() => props.simulationId, (newId) => {
-  if (newId) {
-    loadProfiles()
-  }
-}, { immediate: true })
 </script>
 
 <style scoped>
+.example-picker { display:flex; align-items:center; gap:8px; padding:9px 15px; font-size:12px; color:#555; flex-wrap:wrap; flex-shrink:0; }
+.example-picker select { flex:1; min-width:0; width:0; border:1px solid #ddd; padding:6px; border-radius:4px; background:#fff; }
+.example-picker button { text-decoration:underline; cursor:pointer; }
+.demo-question {
+  align-self: flex-start;
+  margin: 8px 16px 0;
+  color: #205378;
+  text-decoration: underline;
+  font-size: 13px;
+}
 .interaction-panel {
   height: 100%;
   display: flex;
@@ -950,326 +766,25 @@ watch(() => props.simulationId, (newId) => {
   overflow: hidden;
 }
 
-/* Left Panel - Report Style (与 Step4Report.vue 完全一致) */
 .left-panel.report-style {
-  width: 45%;
-  min-width: 450px;
-  background: #FFFFFF;
-  border-right: 1px solid #E5E7EB;
+  width: 44%;
+  background: white;
+  border-right: 1px solid #dce4e9;
+  padding: 28px clamp(18px, 3vw, 42px) 60px;
   overflow-y: auto;
+}
+.interaction-nav {
+  padding: 10px 18px;
+  border-bottom: 1px solid #e5e7eb;
   display: flex;
-  flex-direction: column;
-  padding: 30px 50px 60px 50px;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #536776;
 }
+.interaction-nav a { color: #205378; text-decoration: underline; }
 
-.left-panel::-webkit-scrollbar {
-  width: 6px;
-}
-
-.left-panel::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.left-panel::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 3px;
-  transition: background 0.3s ease;
-}
-
-.left-panel:hover::-webkit-scrollbar-thumb {
-  background: rgba(0, 0, 0, 0.15);
-}
-
-.left-panel::-webkit-scrollbar-thumb:hover {
-  background: rgba(0, 0, 0, 0.25);
-}
-
-/* Report Header */
-.report-content-wrapper {
-  max-width: 800px;
-  margin: 0 auto;
-  width: 100%;
-}
-
-.report-header-block {
-  margin-bottom: 30px;
-}
-
-.report-meta {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.report-tag {
-  background: #000000;
-  color: #FFFFFF;
-  font-size: 11px;
-  font-weight: 700;
-  padding: 4px 8px;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-}
-
-.report-id {
-  font-size: 11px;
-  color: #9CA3AF;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-.main-title {
-  font-family: 'Times New Roman', Times, serif;
-  font-size: 36px;
-  font-weight: 700;
-  color: #111827;
-  line-height: 1.2;
-  margin: 0 0 16px 0;
-  letter-spacing: -0.02em;
-}
-
-.sub-title {
-  font-family: 'Times New Roman', Times, serif;
-  font-size: 16px;
-  color: #6B7280;
-  font-style: italic;
-  line-height: 1.6;
-  margin: 0 0 30px 0;
-  font-weight: 400;
-}
-
-.header-divider {
-  height: 1px;
-  background: #E5E7EB;
-  width: 100%;
-}
-
-/* Sections List */
-.sections-list {
-  display: flex;
-  flex-direction: column;
-  gap: 32px;
-}
-
-.report-section-item {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.section-header-row {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  transition: background-color 0.2s ease;
-  padding: 8px 12px;
-  margin: -8px -12px;
-  border-radius: 8px;
-}
-
-.section-header-row.clickable {
-  cursor: pointer;
-}
-
-.section-header-row.clickable:hover {
-  background-color: #F9FAFB;
-}
-
-.collapse-icon {
-  margin-left: auto;
-  color: #9CA3AF;
-  transition: transform 0.3s ease;
-  flex-shrink: 0;
-  align-self: center;
-}
-
-.collapse-icon.is-collapsed {
-  transform: rotate(-90deg);
-}
-
-.section-number {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 16px;
-  color: #E5E7EB;
-  font-weight: 500;
-  transition: color 0.3s ease;
-}
-
-.section-title {
-  font-family: 'Times New Roman', Times, serif;
-  font-size: 24px;
-  font-weight: 600;
-  color: #111827;
-  margin: 0;
-  transition: color 0.3s ease;
-}
-
-/* States */
-.report-section-item.is-pending .section-number {
-  color: #E5E7EB;
-}
-.report-section-item.is-pending .section-title {
-  color: #D1D5DB;
-}
-
-.report-section-item.is-active .section-number,
-.report-section-item.is-completed .section-number {
-  color: #9CA3AF;
-}
-
-.report-section-item.is-active .section-title,
-.report-section-item.is-completed .section-title {
-  color: #111827;
-}
-
-.section-body {
-  padding-left: 28px;
-  overflow: hidden;
-}
-
-/* Generated Content */
-.generated-content {
-  font-family: 'Inter', 'Noto Sans SC', system-ui, sans-serif;
-  font-size: 14px;
-  line-height: 1.8;
-  color: #374151;
-}
-
-.generated-content :deep(p) {
-  margin-bottom: 1em;
-}
-
-.generated-content :deep(.md-h2),
-.generated-content :deep(.md-h3),
-.generated-content :deep(.md-h4) {
-  font-family: 'Times New Roman', Times, serif;
-  color: #111827;
-  margin-top: 1.5em;
-  margin-bottom: 0.8em;
-  font-weight: 700;
-}
-
-.generated-content :deep(.md-h2) { font-size: 20px; border-bottom: 1px solid #F3F4F6; padding-bottom: 8px; }
-.generated-content :deep(.md-h3) { font-size: 18px; }
-.generated-content :deep(.md-h4) { font-size: 16px; }
-
-.generated-content :deep(.md-ul),
-.generated-content :deep(.md-ol) {
-  padding-left: 20px;
-  margin-bottom: 1em;
-}
-
-.generated-content :deep(.md-li) {
-  margin-bottom: 0.5em;
-}
-
-.generated-content :deep(.md-quote) {
-  border-left: 3px solid #E5E7EB;
-  padding-left: 16px;
-  margin: 1.5em 0;
-  color: #6B7280;
-  font-style: italic;
-  font-family: 'Times New Roman', Times, serif;
-}
-
-.generated-content :deep(.code-block) {
-  background: #F9FAFB;
-  padding: 12px;
-  border-radius: 6px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 12px;
-  overflow-x: auto;
-  margin: 1em 0;
-  border: 1px solid #E5E7EB;
-}
-
-.generated-content :deep(strong) {
-  font-weight: 600;
-  color: #111827;
-}
-
-/* Loading State */
-.loading-state {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #6B7280;
-  font-size: 14px;
-  margin-top: 4px;
-}
-
-.loading-icon {
-  width: 18px;
-  height: 18px;
-  animation: spin 1s linear infinite;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.loading-text {
-  font-family: 'Times New Roman', Times, serif;
-  font-size: 15px;
-  color: #4B5563;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Content Styles Override */
-.generated-content :deep(.md-h2) {
-  font-family: 'Times New Roman', Times, serif;
-  font-size: 18px;
-  margin-top: 0;
-}
-
-/* Waiting Placeholder */
-.waiting-placeholder {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 20px;
-  padding: 40px;
-  color: #9CA3AF;
-}
-
-.waiting-animation {
-  position: relative;
-  width: 48px;
-  height: 48px;
-}
-
-.waiting-ring {
-  position: absolute;
-  width: 100%;
-  height: 100%;
-  border: 2px solid #E5E7EB;
-  border-radius: 50%;
-  animation: ripple 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-.waiting-ring:nth-child(2) {
-  animation-delay: 0.4s;
-}
-
-.waiting-ring:nth-child(3) {
-  animation-delay: 0.8s;
-}
-
-@keyframes ripple {
-  0% { transform: scale(0.5); opacity: 1; }
-  100% { transform: scale(2); opacity: 0; }
-}
-
-.waiting-text {
-  font-size: 14px;
-}
-
-/* Right Panel - Interaction */
 .right-panel {
   flex: 1;
   display: flex;
@@ -1453,7 +968,7 @@ watch(() => props.simulationId, (newId) => {
   overflow: hidden;
 }
 
-/* Report Agent Tools Card */
+/* 报告智能体 Tools Card */
 .report-agent-tools-card {
   border-bottom: 1px solid #E5E7EB;
   background: linear-gradient(135deg, #F8FAFC 0%, #F1F5F9 100%);
@@ -2026,30 +1541,10 @@ watch(() => props.simulationId, (newId) => {
   margin-bottom: 0;
 }
 
-/* 修复有序列表编号 - 使用 CSS 计数器让多个 ol 连续编号 */
-.message-text {
-  counter-reset: list-counter;
-}
-
 .message-text :deep(.md-ol) {
-  list-style: none;
-  padding-left: 0;
+  list-style: decimal;
+  padding-inline-start: 1.5em;
   margin: 8px 0;
-}
-
-.message-text :deep(.md-oli) {
-  counter-increment: list-counter;
-  display: flex;
-  gap: 8px;
-  margin: 4px 0;
-}
-
-.message-text :deep(.md-oli)::before {
-  content: counter(list-counter) ".";
-  font-weight: 600;
-  color: #374151;
-  min-width: 20px;
-  flex-shrink: 0;
 }
 
 /* 无序列表样式 */
@@ -2620,7 +2115,8 @@ watch(() => props.simulationId, (newId) => {
   margin: 12px 0;
   padding: 12px 16px;
   background: #F9FAFB;
-  border-left: 3px solid #1F2937;
+  border: 1px solid #E5E7EB;
+  border-radius: 6px;
   color: #4B5563;
 }
 
@@ -2651,5 +2147,55 @@ watch(() => props.simulationId, (newId) => {
   border: none;
   border-top: 1px solid #E5E7EB;
   margin: 24px 0;
+}
+
+.interaction-panel, .right-panel { container-type: inline-size; }
+.main-split-layout, .chat-container, .chat-messages, .survey-container, .survey-setup { min-height: 0; }
+.right-panel, .message-content, .chat-input, .result-card, .result-answer { min-width: 0; }
+.chat-message.assistant .message-content { max-width: calc(100% - 48px); }
+.chat-message { flex-shrink: 0; }
+.message-text :deep(p + p), .result-answer :deep(p + p) { margin-top: .65em; }
+.tab-pill:disabled { cursor: wait; opacity: .6; }
+.agent-role { white-space: normal; font-size: 11px; }
+.action-bar { flex-wrap: wrap; }
+.survey-setup-body { overflow-y: auto; }
+.setup-section:first-child { flex: 0 0 auto; overflow: visible; }
+.agents-grid { max-height:clamp(155px,30dvh,340px); flex:0 1 auto; overflow-y:auto; overscroll-behavior:contain; }
+.dropdown-menu { width:min(320px,calc(100cqw - 28px)); }
+.dropdown-menu .dropdown-item { width:100%; text-align:left; border-left:none; }
+.dropdown-menu .dropdown-header { position:sticky; background:#fff; top:0; z-index:1; }
+.dropdown-header input,.survey-search { width:100%; padding:8px 10px; border:1px solid #dfe3e6; font-size:13px; font-weight:400; color:#20252a; border-radius:5px; background:#fff; }
+.survey-search { margin-bottom:9px; }
+.dropdown-header p { margin-top:5px; }
+.agent-profile-card { max-height:34dvh; flex-shrink:0; overflow:auto; }
+.profile-card-bio p + p { margin-top:5px; }
+.survey-setup-body .setup-section { flex-shrink:0; }
+@container (max-width: 970px) {
+  .left-panel.report-style { display: none; }
+}
+@container (max-width: 720px) {
+  .action-bar { padding: 9px 10px; }
+  .action-bar-header, .tab-divider { display: none; }
+  .action-bar-tabs { min-width: 0; flex-wrap: wrap; justify-content: center; }
+  .action-bar-tabs .tab-pill { padding: 8px 10px; min-width: 0; width: auto; }
+  .agent-dropdown { min-width: 0; }
+  .chat-messages, .survey-setup, .chat-input-area, .tools-card-header { padding: 12px; }
+  .interaction-nav { padding: 9px 12px; }
+  .message-text { padding: 10px; }
+  .chat-input { padding: 8px; }
+  .survey-setup-body .agents-grid { grid-template-columns: 1fr; }
+  .survey-setup-body .setup-section { margin-bottom: 12px; }
+  .dropdown-menu { max-width: calc(100cqw - 16px); max-height: 40dvh; }
+  .results-list { padding: 10px; }
+  .result-card { padding: 14px; }
+}
+@container (max-width: 480px) {
+  .action-bar-tabs .tab-pill { padding: 7px 8px; font-size: 12px; }
+  .action-bar-tabs svg, .message-avatar { display: none; }
+  .tab-pill span { max-width: 7em; overflow: hidden; text-overflow: ellipsis; }
+  .chat-message.assistant .message-content { max-width: 100%; }
+  .report-agent-tools-card { display: none; }
+  .chat-message.user .message-content { max-width: 90%; }
+  .interaction-nav { font-size: 12px; }
 }
 </style>

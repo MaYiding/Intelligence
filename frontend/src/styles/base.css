@@ -1,2 +1,36 @@
 /* 全局样式入口：Tailwind（含 preflight 重置）。控制台组件的原子类依赖它。 */
 @import "tailwindcss";
+
+:is(.generated-content, .message-text, .result-answer) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:is(.generated-content, .message-text, .result-answer) .md-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: .7em 0;
+}
+:is(.generated-content, .message-text, .result-answer) table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: .93em;
+}
+:is(.generated-content, .message-text, .result-answer) :is(td, th) {
+  border: 1px solid #dce4e9;
+  padding: .45em .65em;
+  vertical-align: top;
+}
+:is(.generated-content, .message-text, .result-answer) th { background: #edf2f6; }
+:is(.generated-content, .message-text, .result-answer) :is(ul, ol) { padding-inline-start: 1.5em; }
+:is(.generated-content, .message-text, .result-answer) ul { list-style: disc; }
+:is(.generated-content, .message-text, .result-answer) ol { list-style: decimal; }
+:is(.generated-content, .message-text, .result-answer) a { color: #205378; text-decoration: underline; }
+:is(.generated-content, .message-text, .result-answer) pre { overflow-x: auto; white-space: pre; }
+
+:is(.generated-content, .message-text, .result-answer) :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 650;
+  line-height: 1.5;
+  margin: .9em 0 .5em;
+}
+:is(.generated-content, .message-text, .result-answer) > :first-child { margin-top: 0; }
+:is(.generated-content, .message-text, .result-answer) :is(td, th) { min-width: 8em; }

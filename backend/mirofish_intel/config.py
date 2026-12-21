@@ -70,6 +70,8 @@ class Settings:
     state_dir: Path
     corpus_dir: Path
     cache_only: bool = False
+    gen_reasoning_effort: str = ""
+    gen_json_mode: bool = False
 
     @classmethod
     def load(cls, root: Path | None = None) -> "Settings":
@@ -99,6 +101,8 @@ class Settings:
             state_dir=resolve_dir(get("MI_STATE_DIR"), "data/state"),
             corpus_dir=resolve_dir(get("MI_CORPUS_DIR"), "data/corpus"),
             cache_only=get("MI_CACHE_ONLY") == "1",
+            gen_reasoning_effort=get("GEN_REASONING_EFFORT"),
+            gen_json_mode=get("GEN_JSON_MODE") == "1",
         )
 
     # ---- 能力判断 ----
@@ -110,6 +114,15 @@ class Settings:
     def gen_configured(self) -> bool:
         """生成模型三项（密钥、地址、模型）齐全才算配置好。"""
         return bool((self.gen_api_key or self.cache_only) and self.gen_base_url and self.gen_model)
+
+    @property
+    def gen_request_options(self) -> dict[str, str | dict[str, str]]:
+        options: dict[str, str | dict[str, str]] = {}
+        if self.gen_reasoning_effort:
+            options["reasoning_effort"] = self.gen_reasoning_effort
+        if self.gen_json_mode:
+            options["response_format"] = {"type": "json_object"}
+        return options
 
     def use_proxy_for(self, url: str) -> bool:
         if not self.http_proxy:

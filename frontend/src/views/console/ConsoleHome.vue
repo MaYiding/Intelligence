@@ -1,995 +1,174 @@
 <template>
   <div class="home-container">
-    <!-- 顶部导航栏 -->
     <nav class="navbar">
-      <Logo to="/" dark />
-      <div class="nav-links">
-        <a
-          href="https://github.com/666ghj/MiroFish"
-          target="_blank"
-          class="github-btn"
-        >
-          <svg class="github-icon" viewBox="0 0 24 24" fill="currentColor">
-            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
-          </svg>
-          查看代码仓库
-          <span class="arrow">↗</span>
-        </a>
-      </div>
+      <Logo to="/" />
+      <span class="mode-badge">{{ isLive ? '真实运行' : 'Mock 演示' }}</span>
     </nav>
 
-    <div class="main-content">
-      <!-- 双栏布局 -->
+    <main class="main-content">
       <section class="dashboard-section">
-        <!-- 左栏：状态与步骤 -->
         <div class="left-panel">
-          <div class="panel-header">
-            <span class="status-dot">■</span> 系统状态
-          </div>
-
-          <template v-if="backendState === 'ready'">
-            <h2 class="section-title">系统已就绪</h2>
-            <p class="section-desc">
-              系统已准备好，可以开始使用
-            </p>
+          <div class="panel-header"><span class="status-dot">■</span> 系统状态</div>
+          <template v-if="!isLive || backendState === 'ready'">
+            <h1 class="section-title">系统已就绪</h1>
           </template>
           <template v-else-if="backendState === 'checking'">
-            <h2 class="section-title">正在连接服务</h2>
-            <p class="section-desc">
-              检查情报服务是否可用
-            </p>
+            <h1 class="section-title">正在连接服务</h1>
+            <p class="section-desc">检查情报服务是否可用。</p>
           </template>
           <template v-else>
-            <h2 class="section-title">服务未连接</h2>
-            <p class="section-desc">
-              暂时无法连接情报服务，现在不能新建项目。
-              <a href="#" class="inline-link" @click.prevent="checkBackend">重新连接</a>
-            </p>
+            <h1 class="section-title">服务未连接</h1>
+            <p class="section-desc">暂时无法连接情报服务。<button class="inline-link" @click="load">重新连接</button></p>
           </template>
 
-          <!-- 工作流步骤介绍 -->
           <div class="steps-container">
-            <div class="steps-header">
-               <span class="diamond-icon">◇</span> 工作流步骤
-            </div>
+            <div class="steps-header"><span class="diamond-icon">◇</span> 工作流步骤</div>
             <div class="workflow-list">
-              <div class="workflow-item">
-                <span class="step-num">01</span>
-                <div class="step-info">
-                  <div class="step-title">情报入库</div>
-                  <div class="step-desc">事件抽取 & 事件合并 & 信息抽取 & 入库判定 & 情报网络图</div>
-                </div>
-              </div>
-              <div class="workflow-item">
-                <span class="step-num">02</span>
-                <div class="step-info">
-                  <div class="step-title">环境搭建</div>
-                  <div class="step-desc">实体关系抽取 & 人设生成 & 环境配置Agent注入仿真参数</div>
-                </div>
-              </div>
-              <div class="workflow-item">
-                <span class="step-num">03</span>
-                <div class="step-info">
-                  <div class="step-title">开始模拟</div>
-                  <div class="step-desc">双平台并行模拟 & 自动解析预测需求 & 动态更新时序记忆</div>
-                </div>
-              </div>
-              <div class="workflow-item">
-                <span class="step-num">04</span>
-                <div class="step-info">
-                  <div class="step-title">报告生成</div>
-                  <div class="step-desc">ReportAgent拥有丰富的工具集与模拟后环境进行深度交互</div>
-                </div>
-              </div>
-              <div class="workflow-item">
-                <span class="step-num">05</span>
-                <div class="step-info">
-                  <div class="step-title">深度互动</div>
-                  <div class="step-desc">与模拟世界中的任意一位进行对话 & 与ReportAgent进行对话</div>
-                </div>
+              <div v-for="step in workflow" :key="step.no" class="workflow-item">
+                <span class="step-num">{{ step.no }}</span>
+                <div class="step-info"><div class="step-title">{{ step.title }}</div><div class="step-desc">{{ step.desc }}</div></div>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 右栏 -->
         <div class="right-panel">
-          <!-- mock：预置演示数据 -->
-          <div v-if="!isLive" class="console-box">
+          <div v-if="!isLive && demo" class="console-box">
             <div class="console-section">
-              <div class="console-header">
-                <span class="console-label">01 / 现实种子</span>
-                <span class="console-meta">PDF</span>
+              <div class="console-header"><span class="console-label">01 / 企业情报全量库</span><span class="console-meta">离线快照</span></div>
+              <div class="scope-grid">
+                <div v-for="[value,label] in scope" :key="label"><strong>{{ value.toLocaleString() }}</strong><span>{{ label }}</span></div>
               </div>
-              <div class="mock-file">
-                <span class="file-icon">📄</span>
-                <a :href="`${baseUrl}demo/武汉大学品牌声誉深度分析报告.pdf`" target="_blank" class="file-name">
-                  武汉大学品牌声誉深度分析报告.pdf
-                </a>
-                <a :href="`${baseUrl}demo/武汉大学品牌声誉深度分析报告.pdf`" download class="download-btn">↓</a>
-              </div>
+              <details class="companies"><summary>{{ demo.company_count }} 家企业 · 查看资料分布</summary>
+                <div><span v-for="item in demo.companies" :key="item.slug">{{ item.name }} {{ item.article_count }}</span></div>
+              </details>
             </div>
-
-            <div class="console-divider">
-              <span>输入参数</span>
-            </div>
-
+            <div class="console-divider"><span>研究主线</span></div>
             <div class="console-section">
-              <div class="console-header">
-                <span class="console-label">>_ 02 / 模拟需求</span>
-              </div>
-              <div class="input-wrapper">
-                <div class="code-input readonly">
-                  如果武汉大学发布了对肖某某处分的撤销公告，大众舆情走向会怎么样
-                </div>
-                <div class="model-badge">引擎: MiroFish-V0.1</div>
-              </div>
+              <div class="console-header"><span class="console-label">&gt;_ 02 / 推演问题</span></div>
+              <div class="question-card">{{ demo.question }}</div>
             </div>
-
             <div class="console-section btn-section">
-              <button class="start-engine-btn" @click="startDemo">
-                <span>立即体验</span>
-                <span class="btn-arrow">→</span>
-              </button>
+              <button class="start-engine-btn" @click="startDemo"><span>{{ hasProgress ? '重新演示完整流程' : '开始完整演示' }}</span><span class="btn-arrow">→</span></button>
+              <div class="shortcuts">
+              <RouterLink v-if="hasProgress" class="secondary-link" :to="resumeRoute">继续演示</RouterLink>
+              <RouterLink class="secondary-link" to="/console/process/demo_company_ai?view=graph">浏览完整图谱</RouterLink>
+              <RouterLink class="secondary-link" :to="{ name: 'Report', params: { reportId: 'demo_company_ai_report' } }">直接查看最新报告</RouterLink></div>
             </div>
           </div>
 
-          <!-- live：真实输入 -->
-          <div v-else class="console-box">
+          <div v-else-if="!isLive" class="console-box console-section">{{ error || '正在读取离线资料…' }}</div>
+          <div v-else class="console-box live-box">
             <div class="console-section">
-              <div class="console-header">
-                <span class="console-label">01 / 现实种子</span>
-                <span class="console-meta">企业语料库</span>
+              <div class="console-header"><span class="console-label">01 / 已入库情报</span><span class="console-meta">{{ projects.length }} 个图谱</span></div>
+              <p v-if="loading" class="picker-hint">正在读取情报库…</p>
+              <p v-if="error" class="picker-hint error">{{ error }} <button class="inline-link" @click="load">重试</button></p>
+              <p v-if="!loading && !loadFailed && !projects.length" class="picker-hint">暂无可用的情报图谱。</p>
+              <div v-for="project in projects" :key="project.project_id" class="project-row">
+                <div><h2>{{ project.is_archive ? '企业情报全量库' : '企业情报资料库' }}</h2><p>{{ project.company_count ? project.company_count + ' 家企业 · ' : '' }}{{ project.document_count?.toLocaleString() }} 条资料 · {{ project.event_count?.toLocaleString() }} 个事件</p></div>
+                <div class="project-actions"><button class="start-engine-btn compact" :disabled="!!starting || !generationReady" @click="start(project)">{{ starting === project.project_id ? '正在创建…' : '开始新推演' }}</button><RouterLink :to="{ name: 'Process', params: { projectId: project.project_id } }">入库过程与图谱</RouterLink><RouterLink v-if="project.simulation_id" :to="{ name: 'Simulation', params: { simulationId: project.simulation_id } }">最近推演</RouterLink><RouterLink v-if="project.report_id" :to="{ name: 'Report', params: { reportId: project.report_id } }">查看最新报告</RouterLink></div>
               </div>
-
-              <div v-if="companiesState === 'loading'" class="picker-hint">
-                正在读取企业语料库...
-              </div>
-              <div v-else-if="companiesState === 'error'" class="picker-hint error">
-                读取企业语料库失败：{{ companiesError }}
-                <a href="#" class="inline-link" @click.prevent="loadCompanies">重试</a>
-              </div>
-              <div v-else-if="companiesState === 'empty'" class="picker-hint">
-                语料库里还没有企业，请先导入语料，或在下方上传材料
-              </div>
-              <template v-else>
-                <div class="picker-toolbar">
-                  <span>已选 {{ selected.size }} / {{ companies.length }} 家</span>
-                  <span class="picker-actions">
-                    <button type="button" class="link-btn" @click="selectAll">全选</button>
-                    <button type="button" class="link-btn" @click="clearSelection">清空</button>
-                  </span>
-                </div>
-                <div class="company-grid">
-                  <button
-                    v-for="c in companies"
-                    :key="c.slug"
-                    type="button"
-                    class="company-chip"
-                    :class="{ active: selected.has(c.slug) }"
-                    :title="`${c.article_count} 篇报道`"
-                    @click="toggleCompany(c.slug)"
-                  >
-                    {{ c.name }}
-                    <span class="chip-count">{{ c.article_count }}</span>
-                  </button>
-                </div>
-              </template>
-
-              <!-- 补充材料：选中的企业报道之外，再上传自己的文件 -->
-              <div
-                class="upload-zone"
-                :class="{ dragging }"
-                @click="fileInput?.click()"
-                @dragover.prevent="dragging = true"
-                @dragleave.prevent="dragging = false"
-                @drop.prevent="onDrop"
-              >
-                <input
-                  ref="fileInput"
-                  type="file"
-                  multiple
-                  accept=".pdf,.txt,.md,.markdown,.docx,.html,.htm,.json"
-                  class="upload-input"
-                  @change="onPick"
-                />
-                <span class="upload-icon">+</span>
-                <span class="upload-text">上传补充材料（PDF / TXT / MD / DOCX / HTML），或拖拽到此处</span>
-              </div>
-              <p v-if="fileError" class="picker-hint error">{{ fileError }}</p>
-
-              <div v-if="files.length" class="file-list">
-                <div
-                  v-for="(f, i) in files"
-                  :key="`${f.name}-${f.size}-${i}`"
-                  class="file-row"
-                >
-                  <span class="file-icon">📄</span>
-                  <span class="file-name" :title="f.name">{{ f.name }}</span>
-                  <span class="file-size">{{ formatSize(f.size) }}</span>
-                  <button type="button" class="file-remove" :aria-label="`移除 ${f.name}`" @click="removeFile(i)">×</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="console-divider">
-              <span>输入参数</span>
-            </div>
-
-            <div class="console-section">
-              <div class="console-header">
-                <span class="console-label">>_ 02 / 情报需求</span>
-              </div>
-              <div class="input-wrapper">
-                <textarea
-                  v-model="requirement"
-                  class="code-input"
-                  rows="5"
-                  placeholder="说明这次要关注的范围，例如：关注新能源汽车与智能驾驶领域的竞争格局、人事变动与融资事件，评估未来一个季度的舆情风险。"
-                ></textarea>
-                <div class="model-badge">引擎: MiroFish Intelligence</div>
-              </div>
-            </div>
-
-            <div class="console-section btn-section">
-              <button
-                class="start-engine-btn"
-                :disabled="!canStart"
-                @click="startProject"
-              >
-                <span>启动引擎</span>
-                <span class="btn-arrow">→</span>
-              </button>
-              <p v-if="backendState === 'ready' && !hasSource" class="picker-hint">
-                至少选择一家企业，或上传一份材料
-              </p>
             </div>
           </div>
         </div>
       </section>
-    </div>
+    </main>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { readState, resetReplay } from '../../utils/replay'
 import Logo from '../../components/common/Logo.vue'
-import { apiMode, getHealth, getCorpusCompanies } from '@/api'
-import { setPendingUpload } from '../../store/pendingUpload'
+import { apiMode, createSimulation, getHealth, listProjects } from '@/api'
 
 const router = useRouter()
-const baseUrl = import.meta.env.BASE_URL
 const isLive = apiMode === 'live'
+const backendState = ref(isLive ? 'checking' : 'ready')
+const projects = ref([])
+const loading = ref(isLive)
+const loadFailed = ref(false)
+const generationReady = ref(false)
+const error = ref('')
+const starting = ref(null)
+const requestIds = new Map()
+const demo = ref(null)
+const previous = isLive ? {} : readState('simulation')
+const hasProgress = !isLive && (readState('process').offset > 0 || previous.created || readState('report').offset > 0)
+const resumeRoute = previous.report || !isLive && readState('report').offset > 0
+  ? { name: 'Report', params: { reportId: 'demo_company_ai_report' }, query: { replay: '1' } }
+  : previous.created
+    ? { name: previous.offset != null || previous.started ? 'SimulationRun' : 'Simulation',
+        params: { simulationId: 'demo_company_ai_run' } }
+    : { name: 'Process', params: { projectId: 'demo_company_ai' } }
+const scope = computed(() => {
+  const info = demo.value
+  return [[info.totals.news,'企业新闻'], [info.totals.supplements,'专题资料'],
+    [info.archive_review.assessment.expected.valid,'历史有效提及'], [info.totals.nodes,'图谱节点']]
+})
+const workflow = [
+  { no: '01', title: '情报入库', desc: '语料登记、事件抽取、事件合并、信息抽取、入库判定与情报网络图' },
+  { no: '02', title: '环境搭建', desc: '读取图谱，生成角色与研究问题，配置双平台和初始报道' },
+  { no: '03', title: '开始模拟', desc: '资讯广场与话题社区并行推演，逐轮保留角色发言和引用' },
+  { no: '04', title: '报告生成', desc: '报告智能体梳理原文与角色观点，分章呈现成效和证据缺口' },
+  { no: '05', title: '深度互动', desc: '向报告智能体或任意角色追问，并回到图谱原文核对依据' },
+]
 
-// ---- 系统状态：live 模式下以后端健康检查为准 ----
-const backendState = ref(isLive ? 'checking' : 'ready')   // checking | ready | error
-
-const checkBackend = async () => {
-  if (!isLive) return
+async function load() {
   backendState.value = 'checking'
-  const res = await getHealth()
-  backendState.value = res.success ? 'ready' : 'error'
+  generationReady.value = false
+  loading.value = true; loadFailed.value = false; error.value = ''
+  const [health, list] = await Promise.all([getHealth(), listProjects()])
+  loading.value = false
+  if (!health.success || !list.success) { projects.value = []; loadFailed.value = true; error.value = health.error || list.error || '无法读取情报库'; backendState.value = 'error'; return }
+  backendState.value = 'ready'; generationReady.value = health.data.gen_configured && !health.data.cache_only
+  if (!generationReady.value) error.value = '生成服务当前不可用，请检查服务连接。'
+  projects.value = list.data.filter(project => project.status === 'graph_completed' && project.graph_id).sort((a, b) => b.document_count - a.document_count)
 }
-
-// ---- 企业语料库 ----
-const companies = ref([])
-const companiesState = ref(isLive ? 'loading' : 'empty')   // loading | ready | error | empty
-const companiesError = ref('')
-const selected = ref(new Set())
-
-const loadCompanies = async () => {
-  if (!isLive) return
-  companiesState.value = 'loading'
-  const res = await getCorpusCompanies()
-  if (!res.success) {
-    companiesError.value = res.error || '未知错误'
-    companiesState.value = 'error'
-    return
-  }
-  companies.value = res.data?.companies || []
-  if (!companies.value.length) {
-    companiesState.value = 'empty'
-    return
-  }
-  // 首次进入默认全选：一轮跑完整个语料库，增量与重放由后端保证
-  if (selected.value.size === 0) {
-    selected.value = new Set(companies.value.map(c => c.slug))
-  }
-  companiesState.value = 'ready'
+async function start(project) {
+  starting.value = project.project_id; error.value = ''
+  if (!requestIds.has(project.project_id)) requestIds.set(project.project_id, globalThis.crypto.randomUUID())
+  try {
+    const result = await createSimulation({ project_id: project.project_id, request_id: requestIds.get(project.project_id) })
+    if (!result.success) { error.value = result.error || '创建推演失败'; return }
+    requestIds.delete(project.project_id)
+    await router.push({ name: 'Simulation', params: { simulationId: result.data.simulation_id } })
+  } finally { starting.value = null }
 }
-
-const toggleCompany = (slug) => {
-  const next = new Set(selected.value)
-  next.has(slug) ? next.delete(slug) : next.add(slug)
-  selected.value = next
-}
-
-const selectAll = () => {
-  selected.value = new Set(companies.value.map(c => c.slug))
-}
-
-const clearSelection = () => {
-  selected.value = new Set()
-}
-
-// ---- 补充材料 ----
-const ACCEPTED = ['pdf', 'txt', 'md', 'markdown', 'docx', 'html', 'htm', 'json']
-const MAX_FILE_MB = 50
-
-const fileInput = ref(null)
-const files = ref([])
-const dragging = ref(false)
-const fileError = ref('')
-
-const formatSize = (bytes) => {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
-
-const addFiles = (list) => {
-  fileError.value = ''
-  const incoming = Array.from(list || [])
-  if (!incoming.length) return
-
-  const accepted = []
-  for (const f of incoming) {
-    const ext = (f.name.split('.').pop() || '').toLowerCase()
-    if (!ACCEPTED.includes(ext)) {
-      fileError.value = `不支持的文件类型：${f.name}`
-      return
-    }
-    if (f.size > MAX_FILE_MB * 1024 * 1024) {
-      fileError.value = `文件超过 ${MAX_FILE_MB} MB：${f.name}`
-      return
-    }
-    accepted.push(f)
-  }
-
-  // 同名同大小的文件视为重复，不重复加入
-  const seen = new Set(files.value.map(f => `${f.name}|${f.size}`))
-  files.value = [...files.value, ...accepted.filter(f => !seen.has(`${f.name}|${f.size}`))]
-}
-
-const onPick = (e) => {
-  addFiles(e.target.files)
-  e.target.value = ''   // 允许再次选择同一个文件
-}
-
-const onDrop = (e) => {
-  dragging.value = false
-  addFiles(e.dataTransfer?.files)
-}
-
-const removeFile = (index) => {
-  files.value = files.value.filter((_, i) => i !== index)
-}
-
-// ---- 情报需求 ----
-const requirement = ref('')
-
-const hasSource = computed(() => selected.value.size > 0 || files.value.length > 0)
-const canStart = computed(() => isLive && backendState.value === 'ready' && hasSource.value)
-
-const startProject = () => {
-  if (!canStart.value) return
-  setPendingUpload(files.value, requirement.value.trim(), { companies: [...selected.value] })
-  router.push({ name: 'Process', params: { projectId: 'new' } })
-}
-
-// ---- mock：用预置演示数据开始体验 ----
-const startDemo = () => {
-  setPendingUpload(
-    [],   // 无需真实文件，mock 实现直接返回演示数据
-    '如果武汉大学发布了对肖某某处分的撤销公告，大众舆情走向会怎么样'
-  )
-  router.push({ name: 'Process', params: { projectId: 'new' } })
-}
-
-onMounted(() => {
-  checkBackend()
-  loadCompanies()
+function startDemo() { resetReplay(); router.push({ name: 'Process', params: { projectId: 'demo_company_ai' } }) }
+onMounted(async () => {
+  if (isLive) return load()
+  const result = await listProjects()
+  if (result.success) demo.value = result.data[0]
+  else error.value = result.error
 })
 </script>
 
 <style scoped>
-/* 全局变量 */
-:root {
-  --black: #000000;
-  --white: #FFFFFF;
-  --orange: #FF4500;
-  --gray-text: #666666;
-  --border: #E5E5E5;
-  --font-mono: 'JetBrains Mono', monospace;
-  --font-sans: 'Space Grotesk', 'Noto Sans SC', system-ui, sans-serif;
-}
-
-.home-container {
-  min-height: 100vh;
-  background: var(--white);
-  font-family: var(--font-sans);
-  color: var(--black);
-}
-
-/* 顶部导航 */
-.navbar {
-  height: 60px;
-  background: var(--black);
-  color: var(--white);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 0 40px;
-}
-
-.nav-links {
-  display: flex;
-  align-items: center;
-}
-
-.github-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  background: var(--white);
-  color: var(--black);
-  text-decoration: none;
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-  font-weight: 600;
-  border-radius: 8px;
-  transition: all 0.2s;
-}
-
-.github-btn:hover {
-  background: #E5E5E5;
-}
-
-.github-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.arrow {
-  font-family: sans-serif;
-  font-size: 0.75rem;
-  opacity: 0.5;
-}
-
-/* 主要内容区 */
-.main-content {
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: 40px;
-  min-height: calc(100vh - 60px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* Dashboard 双栏布局 */
-.dashboard-section {
-  display: flex;
-  gap: 60px;
-  align-items: center;
-  width: 100%;
-}
-
-.dashboard-section .left-panel,
-.dashboard-section .right-panel {
-  display: flex;
-  flex-direction: column;
-}
-
-/* 左侧面板 */
-.left-panel {
-  flex: 0.8;
-}
-
-.panel-header {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  color: #999;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 20px;
-}
-
-.status-dot {
-  color: var(--orange);
-  font-size: 0.8rem;
-}
-
-.section-title {
-  font-size: 2rem;
-  font-weight: 520;
-  margin: 0 0 15px 0;
-}
-
-.section-desc {
-  color: var(--gray-text);
-  margin-bottom: 25px;
-  line-height: 1.6;
-}
-
-.inline-link {
-  color: var(--black);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.inline-link:hover {
-  color: var(--orange);
-}
-
-/* 工作流步骤介绍 */
-.steps-container {
-  border: 1px solid var(--border);
-  padding: 30px 30px 30px 0;
-  position: relative;
-}
-
-.steps-header {
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  color: #999;
-  margin-bottom: 25px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.diamond-icon {
-  font-size: 1.2rem;
-  line-height: 1;
-}
-
-.workflow-list {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.workflow-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
-}
-
-.step-num {
-  font-family: var(--font-mono);
-  font-weight: 700;
-  color: var(--black);
-  opacity: 0.3;
-}
-
-.step-info {
-  flex: 1;
-}
-
-.step-title {
-  font-weight: 520;
-  font-size: 1rem;
-  margin-bottom: 4px;
-}
-
-.step-desc {
-  font-size: 0.85rem;
-  color: var(--gray-text);
-  line-height: 1.6;
-}
-
-/* 右侧交互控制台 */
-.right-panel {
-  flex: 1.2;
-  min-width: 0;
-}
-
-.console-box {
-  border: 1px solid #CCC;
-  padding: 8px;
-}
-
-.console-section {
-  padding: 20px;
-}
-
-.console-section.btn-section {
-  padding-top: 0;
-}
-
-.console-header {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 15px;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: #666;
-}
-
-/* 演示文件展示 */
-.mock-file {
-  display: flex;
-  align-items: center;
-  background: #FAFAFA;
-  border: 1px solid #EEE;
-  padding: 12px 16px;
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-}
-
-.mock-file .file-icon {
-  margin-right: 10px;
-}
-
-.mock-file .file-name {
-  flex: 1;
-  color: var(--black);
-  text-decoration: none;
-  transition: color 0.2s;
-}
-
-.mock-file .file-name:hover {
-  color: var(--orange);
-}
-
-.mock-file .download-btn {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid #DDD;
-  color: #666;
-  text-decoration: none;
-  font-size: 1rem;
-  transition: all 0.2s;
-}
-
-.mock-file .download-btn:hover {
-  border-color: var(--black);
-  color: var(--black);
-}
-
-/* 企业语料选择 */
-.picker-hint {
-  font-size: 0.8rem;
-  color: var(--gray-text);
-  line-height: 1.6;
-  margin: 0 0 12px 0;
-}
-
-.picker-hint.error {
-  color: #C62828;
-}
-
-.picker-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: #666;
-  margin-bottom: 10px;
-}
-
-.picker-actions {
-  display: flex;
-  gap: 12px;
-}
-
-.link-btn {
-  background: none;
-  border: none;
-  padding: 0;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  color: var(--black);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.link-btn:hover {
-  color: var(--orange);
-}
-
-.company-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
-.company-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: var(--white);
-  border: 1px solid #DDD;
-  color: #333;
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.company-chip:hover {
-  border-color: var(--black);
-  color: var(--black);
-}
-
-.company-chip.active {
-  background: var(--black);
-  border-color: var(--black);
-  color: var(--white);
-}
-
-.chip-count {
-  font-size: 0.7rem;
-  opacity: 0.55;
-}
-
-/* 上传区 */
-.upload-zone {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 1px dashed #CCC;
-  background: #FAFAFA;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.upload-zone:hover,
-.upload-zone.dragging {
-  border-color: var(--black);
-  background: #F5F5F5;
-}
-
-.upload-input {
-  display: none;
-}
-
-.upload-icon {
-  font-family: var(--font-mono);
-  font-size: 1.1rem;
-  color: #999;
-  line-height: 1;
-}
-
-.upload-zone:hover .upload-icon,
-.upload-zone.dragging .upload-icon {
-  color: var(--black);
-}
-
-.upload-text {
-  font-size: 0.8rem;
-  color: var(--gray-text);
-  line-height: 1.5;
-}
-
-.file-list {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.file-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: #FAFAFA;
-  border: 1px solid #EEE;
-  padding: 10px 12px;
-  font-family: var(--font-mono);
-  font-size: 0.8rem;
-}
-
-.file-icon {
-  margin-right: 0;
-}
-
-.file-row .file-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--black);
-}
-
-.file-size {
-  color: #999;
-  font-size: 0.7rem;
-  white-space: nowrap;
-}
-
-.file-remove {
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: 1px solid transparent;
-  color: #999;
-  font-size: 1rem;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.file-remove:hover {
-  color: var(--black);
-  border-color: #DDD;
-}
-
-/* 分割线 */
-.console-divider {
-  display: flex;
-  align-items: center;
-  margin: 10px 0;
-}
-
-.console-divider::before,
-.console-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: #EEE;
-}
-
-.console-divider span {
-  padding: 0 15px;
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  color: #BBB;
-  letter-spacing: 1px;
-}
-
-/* 输入框 */
-.input-wrapper {
-  position: relative;
-  border: 1px solid #DDD;
-  background: #FAFAFA;
-}
-
-.code-input {
-  width: 100%;
-  padding: 20px;
-  padding-bottom: 44px;   /* 给右下角的引擎标识留位置 */
-  font-family: var(--font-mono);
-  font-size: 0.9rem;
-  line-height: 1.6;
-  min-height: 120px;
-  color: var(--black);
-  background: transparent;
-  border: none;
-  outline: none;
-  resize: vertical;
-  display: block;
-}
-
-.code-input::placeholder {
-  color: #AAA;
-}
-
-.code-input:focus {
-  box-shadow: inset 0 0 0 1px var(--black);
-}
-
-.code-input.readonly {
-  cursor: default;
-  user-select: text;
-}
-
-.model-badge {
-  position: absolute;
-  bottom: 10px;
-  right: 15px;
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  color: #AAA;
-  pointer-events: none;
-}
-
-/* 启动按钮 */
-.start-engine-btn {
-  width: 100%;
-  background: var(--black);
-  color: var(--white);
-  border: 1px solid var(--black);
-  padding: 20px;
-  font-family: var(--font-mono);
-  font-weight: 700;
-  font-size: 1.1rem;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  letter-spacing: 1px;
-  position: relative;
-  overflow: hidden;
-  animation: pulse-border 2s infinite;
-}
-
-.start-engine-btn:hover:not(:disabled) {
-  background: var(--orange);
-  border-color: var(--orange);
-  transform: translateY(-2px);
-}
-
-.start-engine-btn:active:not(:disabled) {
-  transform: translateY(0);
-}
-
-.start-engine-btn:disabled {
-  background: #CCC;
-  border-color: #CCC;
-  cursor: not-allowed;
-  animation: none;
-}
-
-@keyframes pulse-border {
-  0% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0.2); }
-  70% { box-shadow: 0 0 0 6px rgba(0, 0, 0, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0); }
-}
-
-/* 响应式适配 */
-@media (max-width: 1024px) {
-  .dashboard-section {
-    flex-direction: column;
-    align-items: stretch;
-  }
-}
-
-@media (max-width: 640px) {
-  .navbar {
-    padding: 0 16px;
-  }
-
-  .github-btn {
-    padding: 6px 10px;
-    font-size: 0.75rem;
-  }
-
-  .main-content {
-    padding: 24px 16px;
-  }
-
-  .dashboard-section {
-    gap: 32px;
-  }
-
-  .section-title {
-    font-size: 1.5rem;
-  }
-
-  .steps-container {
-    padding: 20px 16px 20px 0;
-  }
-
-  .workflow-item {
-    gap: 12px;
-  }
-
-  .console-section {
-    padding: 16px;
-  }
-
-  .start-engine-btn {
-    padding: 16px;
-    font-size: 1rem;
-  }
-}
+.home-container { --black: #000; --white: #fff; --orange: #ff5722; --gray-text: #666; --border: #e5e5e5; --font-mono: 'JetBrains Mono', monospace; --font-sans: 'Space Grotesk', 'Noto Sans SC', system-ui, sans-serif; }
+.home-container { min-height: 100vh; background: var(--white); color: var(--black); font-family: var(--font-sans); }
+.navbar { height: 60px; background: var(--black); color: var(--white); display:flex; justify-content:space-between; align-items:center; padding:0 40px; }
+.mode-badge { font: 600 .8rem var(--font-mono); color:#aaa; }
+.main-content { max-width:1400px; margin:0 auto; padding:40px; min-height:calc(100vh - 60px); display:flex; align-items:center; justify-content:center; }
+.dashboard-section { display:flex; gap:60px; align-items:center; width:100%; }
+.left-panel { flex:.8; } .right-panel { flex:1.2; min-width:0; }
+.panel-header { font: .8rem var(--font-mono); color:#999; display:flex; gap:8px; align-items:center; margin-bottom:20px; } .status-dot { color:var(--orange); }
+.section-title { font-size:2rem; font-weight:520; margin:0 0 15px; line-height:1.25; } .section-desc { color:var(--gray-text); line-height:1.6; margin-bottom:25px; }
+.steps-container { border:1px solid var(--border); padding:30px 30px 30px 0; } .steps-header { font:.8rem var(--font-mono); color:#999; margin:0 0 25px 30px; } .workflow-list { display:flex; flex-direction:column; gap:20px; }
+.workflow-item { display:flex; align-items:flex-start; gap:20px; } .step-num { font:700 1rem var(--font-mono); color:#000; opacity:.3; margin-left:30px; } .step-info { flex:1; } .step-title { font-weight:520; margin-bottom:4px; } .step-desc { color:var(--gray-text); font-size:.85rem; line-height:1.6; }
+.console-box { border:1px solid #ccc; padding:8px; width:100%; box-sizing:border-box; } .console-section { padding:20px; } .btn-section { padding-top:0; } .console-header { display:flex; justify-content:space-between; gap:12px; margin-bottom:15px; font:.75rem var(--font-mono); color:#666; } .console-meta { color:#999; }
+.scope-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; } .scope-grid div { border:1px solid #eee; background:#fafafa; padding:12px 8px; } .scope-grid strong { display:block; font:700 1.2rem var(--font-mono); } .scope-grid span { display:block; margin-top:6px; color:#777; font-size:.72rem; line-height:1.35; }
+.console-divider { border-top:1px solid #eee; padding:12px 20px 0; color:#999; font:.7rem var(--font-mono); } .question-card { border:1px solid #ddd; padding:14px; line-height:1.7; color:#333; background:#fafafa; }
+.start-engine-btn { border:none; background:#000; color:#fff; padding:12px 18px; display:inline-flex; align-items:center; justify-content:space-between; gap:24px; cursor:pointer; font-weight:600; } .start-engine-btn:hover:not(:disabled) { background:#333; } .start-engine-btn:disabled { opacity:.45; cursor:not-allowed; } .start-engine-btn.compact { padding:9px 12px; font-size:.8rem; } .btn-arrow { font-size:1.2rem; } .secondary-link { margin-left:16px; color:#555; text-decoration:underline; font-size:.82rem; }
+.live-box { background:#fff; } .project-row { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:16px 0; border-top:1px solid #eee; } .project-row h2 { font-size:1rem; margin:0 0 6px; } .project-row p { margin:0; color:#777; font-size:.8rem; } .project-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; } .project-actions a { color:#555; text-decoration:underline; font-size:.8rem; }
+.picker-hint { color:#777; font-size:.85rem; line-height:1.5; } .picker-hint.error { color:#a42d26; } .inline-link { border:0; padding:0; background:none; color:#000; text-decoration:underline; cursor:pointer; }
+.start-engine-btn:not(.compact) { width:100%; padding:20px; font:700 1.1rem var(--font-mono); letter-spacing:1px; }
+.start-engine-btn:hover:not(:disabled) { background:var(--orange); }
+.shortcuts { display:flex; flex-wrap:wrap; gap:10px 20px; margin-top:16px; justify-content:flex-end; }
+.secondary-link { margin:0; }
+.companies { margin-top:12px; color:#555; font-size:13px; }
+.companies summary { cursor:pointer; }
+.companies > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:8px; padding:12px 0; }
+@media (max-width: 900px) { .dashboard-section { flex-direction:column; gap:32px; align-items:stretch; } .left-panel,.right-panel { flex:none; } .main-content { padding:24px 16px; } .scope-grid { grid-template-columns:repeat(2,1fr); } .navbar { padding:0 16px; } }
 </style>

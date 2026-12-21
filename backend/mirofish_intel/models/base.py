@@ -73,11 +73,19 @@ class ModelGateway:
                 client.close()
             self._clients.clear()
 
+    @staticmethod
+    def request_key(provider, model, url, body):
+        return fp("call", provider, model, url, body, length=64)
+
+    def has_cached_response(self, *, provider, model, url, body):
+        key = self.request_key(provider, model, url, body)
+        return self.cache.one("SELECT 1 FROM model_calls WHERE request_key=?", (key,)) is not None
+
     # ---- 请求 ----
     def request(self, *, provider: str, model: str, url: str, body: dict, stage: str,
                 headers: dict | None = None, retries: int = 3, timeout: float = 240.0, validate=None) -> dict:
         """返回服务端的 JSON 响应。失败抛 ModelError；参数类 4xx 错误不重试。"""
-        request_key = fp("call", provider, model, url, body, length=64)
+        request_key = self.request_key(provider, model, url, body)
         with self._request_locks[int(request_key[:4], 16) % len(self._request_locks)]:
             return self._request(provider, model, url, body, stage, headers, retries, timeout, validate, request_key)
 

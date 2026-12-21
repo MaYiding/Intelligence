@@ -1,1120 +1,307 @@
 <template>
   <div class="env-setup-panel">
-    <div class="scroll-container" ref="scrollContainerRef">
-      <!-- Step 01: 模拟实例 -->
-      <div class="step-card" :class="{ 'active': phase === 0, 'completed': phase > 0 }">
+    <ReplayBar v-if="!live && plan" :clock="clock" :label="names[phase] || '环境已就绪'" @restart="replay" />
+    <div class="scroll-container" ref="scroll">
+      <p v-if="error" role="alert" class="error">{{ error }} <button class="action-btn secondary" @click="retry">重试</button></p>
+      <div v-for="(name, i) in names" :key="name" class="step-card"
+        :class="{ active:phase===i, completed:phase>i }">
         <div class="card-header">
-          <div class="step-info">
-            <span class="step-num">01</span>
-            <span class="step-title">模拟实例初始化</span>
-          </div>
-          <div class="step-status">
-            <span v-if="phase > 0" class="badge success">已完成</span>
-            <span v-else class="badge processing">初始化</span>
-          </div>
+          <div class="step-info"><span class="step-num">0{{ i+1 }}</span><span class="step-title">{{ name }}</span></div>
+          <span class="badge" :class="phase>i ? 'success' : phase===i ? 'processing' : 'pending'">
+            {{ phase>i ? '已完成' : phase===i ? (error ? '失败' : live ? '准备中' : '回放中') : '等待' }}
+          </span>
         </div>
-        
-        <div class="card-content">
-          <p class="api-note">POST /api/simulation/create</p>
-          <p class="description">
-            新建simulation实例，拉取模拟世界参数模版
-          </p>
-
-          <div v-if="simulationId" class="info-card">
-            <div class="info-row">
-              <span class="info-label">项目标识</span>
-              <span class="info-value mono">{{ projectData?.project_id }}</span>
+        <template v-if="i===0">
+          <p class="description" v-if="!simulation">正在读取推演和图谱…</p>
+          <template v-else>
+            <h3>{{ plan?.study_question || simulation.preparation?.payload?.study_question || '企业情报推演' }}</h3>
+            <p v-if="plan" class="brief">{{ plan.brief }}</p>
+            <div class="info-card">
+              <div class="info-row"><span class="info-label">情报来源</span>
+                <RouterLink class="info-value" :to="{ name:'Process', params:{projectId:simulation.project_id} }">查看入库过程与图谱 ↗</RouterLink>
+              </div>
+              <div v-if="layout.graphData.value" class="info-row"><span class="info-label">本轮图谱</span>
+                <span class="info-value">{{ fmt(layout.graphData.value.node_count) }} 个节点 · {{ fmt(layout.graphData.value.event_count) }} 个事件</span>
+              </div>
+              <div class="info-row"><span class="info-label">环境状态</span><span class="info-value">已读取全库图谱与引用索引</span></div>
             </div>
-            <div class="info-row">
-              <span class="info-label">图谱标识</span>
-              <span class="info-value mono">{{ projectData?.graph_id }}</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">模拟 ID</span>
-              <span class="info-value mono">{{ simulationId }}</span>
-            </div>
-            <div class="info-row">
-              <span class="info-label">任务标识</span>
-              <span class="info-value mono">{{ taskId || '异步任务已完成' }}</span>
-            </div>
+          </template>
+        </template>
+        <template v-if="i===1">
+          <p class="description">按报道涉及的业务场景生成个人角色。机构沿用原始发布身份，点击可查阅收录的报道。</p>
+          <p v-if="phase===1 && !plan && !error" role="status">{{ profiles.length ? '已生成 ' + profiles.length + ' / ' + simulation.preparation.payload.expected_profiles + ' 名角色' : '正在检索原文，拟定研究方案…' }}</p>
+          <div v-if="population.length" class="population-summary">
+            <div v-for="item in populationStats" :key="item.label" class="population-stat"><strong>{{ fmt(item.value) }}</strong><span>{{ item.label }}</span></div>
           </div>
-        </div>
-      </div>
-
-      <!-- Step 02: 生成 Agent 人设 -->
-      <div class="step-card" :class="{ 'active': phase === 1, 'completed': phase > 1 }">
-        <div class="card-header">
-          <div class="step-info">
-            <span class="step-num">02</span>
-            <span class="step-title">生成 Agent 人设</span>
-          </div>
-          <div class="step-status">
-            <span v-if="phase > 1" class="badge success">已完成</span>
-            <span v-else-if="phase === 1" class="badge processing">{{ prepareProgress }}%</span>
-            <span v-else class="badge pending">等待</span>
-          </div>
-        </div>
-
-        <div class="card-content">
-          <p class="api-note">POST /api/simulation/prepare</p>
-          <p class="description">
-            结合上下文与现实种子当前关联话题数，为每个实体生成完整的 Agent 人设
-          </p>
-
-          <!-- Profiles Stats -->
-          <div v-if="profiles.length > 0" class="stats-grid">
-            <div class="stat-card">
-              <span class="stat-value">{{ profiles.length }}</span>
-              <span class="stat-label">当前Agent数</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-value">{{ expectedTotal || '-' }}</span>
-              <span class="stat-label">预期Agent总数</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-value">{{ totalTopicsCount }}</span>
-              <span class="stat-label">现实种子当前关联话题数</span>
-            </div>
-          </div>
-
-          <!-- Profiles List Preview -->
-          <div v-if="profiles.length > 0" class="profiles-preview">
+          <div v-if="population.length" class="profiles-preview">
             <div class="preview-header">
-              <span class="preview-title">已生成的 Agent 人设</span>
+              <span class="preview-title">参与者池 · {{ fmt(population.length) }} 个</span>
+              <span class="preview-meta">{{ profiles.length }} 名模拟发言人 · {{ institutionCount }} 个发布机构</span>
             </div>
-            <div class="profiles-list" ref="profilesListRef">
-              <div 
-                v-for="(profile, idx) in profiles" 
-                :key="idx" 
-                class="profile-card"
-                @click="selectProfile(profile)"
-              >
-                <div class="profile-header">
-                  <span class="profile-realname">{{ profile.username || '未知' }}</span>
-                  <span class="profile-username">@{{ profile.name || `agent_${idx}` }}</span>
-                </div>
-                <div class="profile-meta">
-                  <span class="profile-profession">{{ profile.profession || '未知职业' }}</span>
-                </div>
-                <p class="profile-bio">{{ profile.bio || '暂无简介' }}</p>
-                <div v-if="profile.interested_topics?.length" class="profile-topics">
-                  <span 
-                    v-for="topic in profile.interested_topics.slice(0, 3)" 
-                    :key="topic" 
-                    class="topic-tag"
-                  >{{ topic }}</span>
-                  <span v-if="profile.interested_topics.length > 3" class="topic-more">
-                    +{{ profile.interested_topics.length - 3 }}
-                  </span>
-                </div>
+            <div class="profile-toolbar">
+              <div class="profile-filters">
+                <button v-for="filter in profileFilters" :key="filter.key" type="button" :class="{ active: profileFilter===filter.key }" @click="profileFilter=filter.key">{{ filter.label }} {{ filter.count }}</button>
               </div>
+              <input v-model.trim="profileQuery" type="search" aria-label="搜索参与者" placeholder="姓名、职业、MBTI 或机构" />
             </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Step 03: 生成双平台模拟配置 -->
-      <div class="step-card" :class="{ 'active': phase === 2, 'completed': phase > 2 }">
-        <div class="card-header">
-          <div class="step-info">
-            <span class="step-num">03</span>
-            <span class="step-title">生成模拟配置</span>
-          </div>
-          <div class="step-status">
-            <span v-if="phase > 2" class="badge success">已完成</span>
-            <span v-else-if="phase === 2" class="badge processing">生成中</span>
-            <span v-else class="badge pending">等待</span>
-          </div>
-        </div>
-
-        <div class="card-content">
-          <p class="api-note">POST /api/simulation/prepare</p>
-          <p class="description">
-            LLM 根据模拟需求与 Agent 人设，生成双平台模拟配置参数
-          </p>
-          
-          <!-- Config Preview -->
-          <div v-if="simulationConfig" class="config-detail-panel">
-            <!-- 时间配置 -->
-            <div class="config-block">
-              <div class="config-grid">
-                <div class="config-item">
-                  <span class="config-item-label">模拟时长</span>
-                  <span class="config-item-value">{{ simulationConfig.time_config?.total_simulation_hours || '-' }} 小时</span>
-                </div>
-                <div class="config-item">
-                  <span class="config-item-label">每轮时长</span>
-                  <span class="config-item-value">{{ simulationConfig.time_config?.minutes_per_round || '-' }} 分钟</span>
-                </div>
-                <div class="config-item">
-                  <span class="config-item-label">总轮次</span>
-                  <span class="config-item-value">{{ Math.floor((simulationConfig.time_config?.total_simulation_hours * 60 / simulationConfig.time_config?.minutes_per_round)) || '-' }} 轮</span>
-                </div>
-                <div class="config-item">
-                  <span class="config-item-label">每小时活跃</span>
-                  <span class="config-item-value">{{ simulationConfig.time_config?.agents_per_hour_min }}-{{ simulationConfig.time_config?.agents_per_hour_max }}</span>
-                </div>
-              </div>
-              <div class="time-periods">
-                <div class="period-item">
-                  <span class="period-label">高峰时段</span>
-                  <span class="period-hours">{{ simulationConfig.time_config?.peak_hours?.join(':00, ') }}:00</span>
-                  <span class="period-multiplier">×{{ simulationConfig.time_config?.peak_activity_multiplier }}</span>
-                </div>
-                <div class="period-item">
-                  <span class="period-label">工作时段</span>
-                  <span class="period-hours">{{ simulationConfig.time_config?.work_hours?.[0] }}:00-{{ simulationConfig.time_config?.work_hours?.slice(-1)[0] }}:00</span>
-                  <span class="period-multiplier">×{{ simulationConfig.time_config?.work_activity_multiplier }}</span>
-                </div>
-                <div class="period-item">
-                  <span class="period-label">早间时段</span>
-                  <span class="period-hours">{{ simulationConfig.time_config?.morning_hours?.[0] }}:00-{{ simulationConfig.time_config?.morning_hours?.slice(-1)[0] }}:00</span>
-                  <span class="period-multiplier">×{{ simulationConfig.time_config?.morning_activity_multiplier }}</span>
-                </div>
-                <div class="period-item">
-                  <span class="period-label">低谷时段</span>
-                  <span class="period-hours">{{ simulationConfig.time_config?.off_peak_hours?.[0] }}:00-{{ simulationConfig.time_config?.off_peak_hours?.slice(-1)[0] }}:00</span>
-                  <span class="period-multiplier">×{{ simulationConfig.time_config?.off_peak_activity_multiplier }}</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Agent 配置 -->
-            <div class="config-block">
-              <div class="config-block-header">
-                <span class="config-block-title">Agent 配置</span>
-                <span class="config-block-badge">{{ simulationConfig.agent_configs?.length || 0 }} 个</span>
-              </div>
-              <div class="agents-cards" ref="agentsCardsRef">
-                <div 
-                  v-for="agent in simulationConfig.agent_configs" 
-                  :key="agent.agent_id" 
-                  class="agent-card"
-                >
-                  <!-- 卡片头部 -->
-                  <div class="agent-card-header">
-                    <div class="agent-identity">
-                      <span class="agent-id">Agent {{ agent.agent_id }}</span>
-                      <span class="agent-name">{{ agent.entity_name }}</span>
-                    </div>
-                    <div class="agent-tags">
-                      <span class="agent-type">{{ agent.entity_type }}</span>
-                      <span class="agent-stance" :class="'stance-' + agent.stance">{{ agent.stance }}</span>
-                    </div>
+            <div class="profiles-list" ref="roleList">
+              <details v-for="profile in visibleProfiles" :key="profile.id" class="profile-card" @toggle="readRole">
+                <summary>
+                  <div class="profile-heading"><b>{{ profile.name }}</b><span v-if="profile.scheduled_time" class="profile-username">{{ profile.scheduled_time }} · {{ profile.platform === 'twitter' ? '资讯广场' : '话题社区' }}</span></div>
+                  <div class="profile-tags">
+                    <span v-if="profile.entity_type==='organization'" class="org-tag">机构原文</span>
+                    <template v-else><span>{{ profile.profession || '模拟发言人' }}</span><span v-if="profile.mbti" class="mbti-tag">{{ profile.mbti }}</span></template>
                   </div>
-                  
-                  <!-- 活跃时间轴 -->
-                  <div class="agent-timeline">
-                    <span class="timeline-label">活跃时段</span>
-                    <div class="mini-timeline">
-                      <div 
-                        v-for="hour in 24" 
-                        :key="hour - 1" 
-                        class="timeline-hour"
-                        :class="{ 'active': agent.active_hours?.includes(hour - 1) }"
-                        :title="`${hour - 1}:00`"
-                      ></div>
-                    </div>
-                    <div class="timeline-marks">
-                      <span>0</span>
-                      <span>6</span>
-                      <span>12</span>
-                      <span>18</span>
-                      <span>24</span>
-                    </div>
-                  </div>
-
-                  <!-- 行为参数 -->
-                  <div class="agent-params">
-                    <div class="param-group">
-                      <div class="param-item">
-                        <span class="param-label">发帖/时</span>
-                        <span class="param-value">{{ agent.posts_per_hour }}</span>
-                      </div>
-                      <div class="param-item">
-                        <span class="param-label">评论/时</span>
-                        <span class="param-value">{{ agent.comments_per_hour }}</span>
-                      </div>
-                      <div class="param-item">
-                        <span class="param-label">响应延迟</span>
-                        <span class="param-value">{{ agent.response_delay_min }}-{{ agent.response_delay_max }}min</span>
-                      </div>
-                    </div>
-                    <div class="param-group">
-                      <div class="param-item">
-                        <span class="param-label">活跃度</span>
-                        <span class="param-value with-bar">
-                          <span class="mini-bar" :style="{ width: (agent.activity_level * 100) + '%' }"></span>
-                          {{ (agent.activity_level * 100).toFixed(0) }}%
-                        </span>
-                      </div>
-                      <div class="param-item">
-                        <span class="param-label">情感倾向</span>
-                        <span class="param-value" :class="agent.sentiment_bias > 0 ? 'positive' : agent.sentiment_bias < 0 ? 'negative' : 'neutral'">
-                          {{ agent.sentiment_bias > 0 ? '+' : '' }}{{ agent.sentiment_bias?.toFixed(1) }}
-                        </span>
-                      </div>
-                      <div class="param-item">
-                        <span class="param-label">影响力</span>
-                        <span class="param-value highlight">{{ agent.influence_weight?.toFixed(1) }}</span>
-                      </div>
-                    </div>
-                  </div>
+                  <p class="profile-bio">{{ profile.focus || profile.bio }}</p>
+                </summary>
+                <div v-if="profile.entity_type==='organization'" class="profile-detail publisher-links">
+                  <details v-for="post in posts.filter(p => p.source===profile.name)" :key="post.evidence_id">
+                    <summary>{{ post.title }}</summary>
+                    <p>{{ post.content }}</p>
+                    <a v-if="isWeb(post.url)" :href="post.url" target="_blank" rel="noopener noreferrer">打开原始报道 ↗</a>
+                  </details>
                 </div>
-              </div>
-            </div>
-
-            <!-- 平台配置 -->
-            <div class="config-block">
-              <div class="config-block-header">
-                <span class="config-block-title">推荐算法配置</span>
-              </div>
-              <div class="platforms-grid">
-                <div v-if="simulationConfig.twitter_config" class="platform-card">
-                  <div class="platform-card-header">
-                    <span class="platform-name">平台 1：广场 / 信息流</span>
+                <div v-else class="profile-detail">
+                  <p v-if="profile.bio">{{ profile.bio }}</p>
+                  <div class="profile-detail-grid">
+                    <span v-if="profile.age">年龄 {{ profile.age }} 岁</span><span v-if="profile.activity_window">活跃 {{ profile.activity_window }}</span>
+                    <span v-if="profile.stance">立场 {{ profile.stance }}</span><span>个人角色 · 模拟</span>
                   </div>
-                  <div class="platform-params">
-                    <div class="param-row">
-                      <span class="param-label">时效权重</span>
-                      <span class="param-value">{{ simulationConfig.twitter_config.recency_weight }}</span>
-                    </div>
-                    <div class="param-row">
-                      <span class="param-label">热度权重</span>
-                      <span class="param-value">{{ simulationConfig.twitter_config.popularity_weight }}</span>
-                    </div>
-                    <div class="param-row">
-                      <span class="param-label">相关性权重</span>
-                      <span class="param-value">{{ simulationConfig.twitter_config.relevance_weight }}</span>
-                    </div>
-                    <div class="param-row">
-                      <span class="param-label">病毒阈值</span>
-                      <span class="param-value">{{ simulationConfig.twitter_config.viral_threshold }}</span>
-                    </div>
-                    <div class="param-row">
-                      <span class="param-label">回音室强度</span>
-                      <span class="param-value">{{ simulationConfig.twitter_config.echo_chamber_strength }}</span>
-                    </div>
-                  </div>
+                  <div v-if="profile.interested_topics?.length" class="profile-topics"><span v-for="topic in profile.interested_topics.slice(0,4)" :key="topic">{{ topic }}</span></div>
+                  <p v-if="profile.question" class="role-question">本轮追问方向：{{ profile.question }}</p>
                 </div>
-                <div v-if="simulationConfig.reddit_config" class="platform-card">
-                  <div class="platform-card-header">
-                    <span class="platform-name">平台 2：话题 / 社区</span>
-                  </div>
-                  <div class="platform-params">
-                    <div class="param-row">
-                      <span class="param-label">时效权重</span>
-                      <span class="param-value">{{ simulationConfig.reddit_config.recency_weight }}</span>
-                    </div>
-                    <div class="param-row">
-                      <span class="param-label">热度权重</span>
-                      <span class="param-value">{{ simulationConfig.reddit_config.popularity_weight }}</span>
-                    </div>
-                    <div class="param-row">
-                      <span class="param-label">相关性权重</span>
-                      <span class="param-value">{{ simulationConfig.reddit_config.relevance_weight }}</span>
-                    </div>
-                    <div class="param-row">
-                      <span class="param-label">病毒阈值</span>
-                      <span class="param-value">{{ simulationConfig.reddit_config.viral_threshold }}</span>
-                    </div>
-                    <div class="param-row">
-                      <span class="param-label">回音室强度</span>
-                      <span class="param-value">{{ simulationConfig.reddit_config.echo_chamber_strength }}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              </details>
             </div>
-
-            <!-- LLM 配置推理 -->
-            <div v-if="simulationConfig.generation_reasoning" class="config-block">
-              <div class="config-block-header">
-                <span class="config-block-title">LLM 配置推理</span>
-              </div>
-              <div class="reasoning-content">
-                <div 
-                  v-for="(reason, idx) in simulationConfig.generation_reasoning.split('|').slice(0, 2)" 
-                  :key="idx" 
-                  class="reasoning-item"
-                >
-                  <p class="reasoning-text">{{ reason.trim() }}</p>
-                </div>
-              </div>
+            <p class="profile-count-note">{{ visibleProfiles.length ? `已显示 ${fmt(visibleProfiles.length)} / ${fmt(filteredProfiles.length)} 个参与者` : '没有匹配的参与者' }}</p>
+          </div>
+        </template>
+        <template v-if="i===2">
+          <p class="description">资讯广场跟踪业务进展，话题社区展开讨论。两边按模拟时刻交替更新。</p>
+          <template v-if="phase>=2 && simulation">
+            <div class="stats-grid">
+              <div v-for="[number,label] in stats" :key="label" class="stat-card"><span class="stat-value">{{ number }}</span><span class="stat-label">{{ label }}</span></div>
             </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Step 04: 初始激活编排 -->
-      <div class="step-card" :class="{ 'active': phase === 3, 'completed': phase > 3 }">
-        <div class="card-header">
-          <div class="step-info">
-            <span class="step-num">04</span>
-            <span class="step-title">初始激活编排</span>
-          </div>
-          <div class="step-status">
-            <span v-if="phase > 3" class="badge success">已完成</span>
-            <span v-else-if="phase === 3" class="badge processing">编排中</span>
-            <span v-else class="badge pending">等待</span>
-          </div>
-        </div>
-
-        <div class="card-content">
-          <p class="api-note">POST /api/simulation/prepare</p>
-          <p class="description">
-            基于叙事方向与 Agent 人设，编排初始激活序列
-          </p>
-
-          <div v-if="simulationConfig?.event_config" class="orchestration-content">
-            <!-- 叙事方向 -->
-            <div class="narrative-box">
-              <span class="box-label narrative-label">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" class="special-icon">
-                  <path d="M12 22C17.5228 22 22 17.5228 22 12C22 6.47715 17.5228 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22Z" stroke="url(#paint0_linear)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                  <path d="M16.24 7.76L14.12 14.12L7.76 16.24L9.88 9.88L16.24 7.76Z" fill="url(#paint0_linear)" stroke="url(#paint0_linear)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                  <defs>
-                    <linearGradient id="paint0_linear" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse">
-                      <stop stop-color="#FF5722"/>
-                      <stop offset="1" stop-color="#FF9800"/>
-                    </linearGradient>
-                  </defs>
-                </svg>
-                叙事引导方向
-              </span>
-              <p class="narrative-text">{{ simulationConfig.event_config.narrative_direction }}</p>
-            </div>
-
-            <!-- 热点话题 -->
-            <div class="topics-section">
-              <span class="box-label">初始热点话题</span>
-              <div class="hot-topics-grid">
-                <span v-for="topic in simulationConfig.event_config.hot_topics" :key="topic" class="hot-topic-tag">
-                  # {{ topic }}
-                </span>
-              </div>
-            </div>
-
-            <!-- 初始帖子流 -->
-            <div class="initial-posts-section">
-              <span class="box-label">初始激活序列 ({{ simulationConfig.event_config.initial_posts.length }})</span>
-              <div class="posts-timeline">
-                <div v-for="(post, idx) in simulationConfig.event_config.initial_posts" :key="idx" class="timeline-item">
-                  <div class="timeline-marker"></div>
-                  <div class="timeline-content">
-                    <div class="post-header">
-                      <span class="post-role">{{ post.poster_type }}</span>
-                      <span class="post-agent-info">
-                        <span class="post-id">Agent {{ post.poster_agent_id }}</span>
-                        <span class="post-username">@{{ getAgentUsername(post.poster_agent_id) }}</span>
-                      </span>
-                    </div>
-                    <p class="post-text">{{ post.content }}</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Step 05: 准备完成 -->
-      <div class="step-card" :class="{ 'active': phase === 4 }">
-        <div class="card-header">
-          <div class="step-info">
-            <span class="step-num">05</span>
-            <span class="step-title">准备完成</span>
-          </div>
-          <div class="step-status">
-            <span v-if="phase >= 4" class="badge processing">进行中</span>
-            <span v-else class="badge pending">等待</span>
-          </div>
-        </div>
-
-        <div class="card-content">
-          <p class="api-note">POST /api/simulation/start</p>
-          <p class="description">模拟环境已准备完成，可以开始运行模拟</p>
-          
-          <!-- 模拟轮数配置 - 只有在配置生成完成且轮数计算出来后才显示 -->
-          <div v-if="simulationConfig && autoGeneratedRounds" class="rounds-config-section">
-            <div class="rounds-header">
-              <div class="header-left">
-                <span class="section-title">模拟轮数设定</span>
-                <span class="section-desc">MiroFish 自动规划推演现实 <span class="desc-highlight">{{ simulationConfig?.time_config?.total_simulation_hours || '-' }}</span> 小时，每轮代表现实 <span class="desc-highlight">{{ simulationConfig?.time_config?.minutes_per_round || '-' }}</span> 分钟时间流逝</span>
-              </div>
-              <label class="switch-control">
-                <input type="checkbox" v-model="useCustomRounds">
-                <span class="switch-track"></span>
-                <span class="switch-label">自定义</span>
+            <div class="info-card">
+              <div class="info-row"><span class="info-label">参与者池</span><span class="info-value">{{ fmt(population.length) }} 个 · {{ institutionCount }} 个机构来源</span></div>
+              <div class="info-row"><span class="info-label">每轮发言</span><span class="info-value">{{ scheduled ? '约 ' + Math.round(profiles.length / rounds) + ' 名角色，按活跃时段依次参与' : profiles.length + ' 名角色' }}</span></div>
+              <div class="info-row"><span class="info-label">模拟时间</span><span class="info-value">{{ scheduled ? '08:00–24:00 · 共 16 小时' : '每轮 ' + minutes + ' 分钟 · 共 ' + minutes * rounds + ' 分钟' }}</span></div>
+              <div v-if="config?.time_config?.agents_per_hour_max" class="info-row"><span class="info-label">发言节奏</span><span class="info-value">{{ hourly }} 人 / 小时</span></div>
+              <label v-if="live && simulation.status === 'ready'" class="info-row live-rounds">
+                <span>推演轮数</span><select v-model.number="rounds"><option v-for="n in 12" :key="n" :value="n">{{ n }} 轮</option></select>
               </label>
             </div>
-            
-            <Transition name="fade" mode="out-in">
-              <div v-if="useCustomRounds" class="rounds-content custom" key="custom">
-                <div class="slider-display">
-                  <div class="slider-main-value">
-                    <span class="val-num">{{ customMaxRounds }}</span>
-                    <span class="val-unit">轮</span>
-                  </div>
-                  <div class="slider-meta-info">
-                    <span>若Agent规模为100：预计耗时约 {{ Math.round(customMaxRounds * 0.6) }} 分钟</span>
-                  </div>
-                </div>
-
-                <div class="range-wrapper">
-                  <input 
-                    type="range" 
-                    v-model.number="customMaxRounds" 
-                    min="10" 
-                    :max="autoGeneratedRounds"
-                    step="1"
-                    class="minimal-slider"
-                    :style="{ '--percent': ((customMaxRounds - 10) / (autoGeneratedRounds - 10)) * 100 + '%' }"
-                  />
-                  <div class="range-marks">
-                    <span>10</span>
-                    <span
-                      v-if="autoGeneratedRounds >= 50"
-                      class="mark-recommend"
-                      :class="{ active: customMaxRounds === 40 }"
-                      @click="customMaxRounds = 40"
-                      :style="{ position: 'absolute', left: `calc(${(40 - 10) / (autoGeneratedRounds - 10) * 100}% - 30px)` }"
-                    >40 (推荐)</span>
-                    <span>{{ autoGeneratedRounds }}</span>
-                  </div>
+            <div v-if="channels.length" class="platform-config-grid">
+              <div v-for="channel in channels" :key="channel.key" class="platform-config-card" :class="channel.key">
+                <div class="platform-config-title"><b>{{ channel.label }}</b><span>{{ channel.message_count }} 条消息</span></div>
+                <div class="config-meters">
+                  <span>{{ channel.active_population }} 名发言人</span>
+                  <span>{{ channel.article_count }} 篇报道</span>
+                  <span>{{ channel.source_count }} 个机构</span>
                 </div>
               </div>
-              
-              <div v-else class="rounds-content auto" key="auto">
-                <div class="auto-info-card">
-                  <div class="auto-value">
-                    <span class="val-num">{{ autoGeneratedRounds }}</span>
-                    <span class="val-unit">轮</span>
-                  </div>
-                  <div class="auto-content">
-                    <div class="auto-meta-row">
-                      <span class="duration-badge">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                          <circle cx="12" cy="12" r="10"></circle>
-                          <polyline points="12 6 12 12 16 14"></polyline>
-                        </svg>
-                        若Agent规模为100：预计耗时 {{ Math.round(autoGeneratedRounds * 0.6) }} 分钟
-                      </span>
-                    </div>
-                    <div class="auto-desc">
-                      <p class="highlight-tip" @click="useCustomRounds = true">若首次运行，强烈建议切换至‘自定义模式’减少模拟轮数，以便快速预览效果并降低报错风险 ➝</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </Transition>
-          </div>
-
-          <div class="action-group dual">
-            <button
-              class="action-btn secondary"
-              @click="$emit('go-back')"
-            >
-              ← 返回情报入库
-            </button>
-
-            <!-- 双按钮布局：有模拟结果时显示 -->
-            <div v-if="(existingReportId || has模拟Run) && phase >= 4" class="action-btn-group">
-              <button
-                class="action-btn primary"
-                @click="goToExisting模拟"
-              >
-                {{ is模拟Running ? '查看模拟进度 ➝' : '查看模拟结果' }}
-              </button>
-              <button
-                v-if="!is模拟Running"
-                class="action-btn-mini"
-                @click="handleStart模拟"
-              >
-                <span class="icon">↻</span> 重新模拟
-              </button>
             </div>
-
-            <!-- 原有按钮：无任何结果时显示 -->
-            <button
-              v-else
-              class="action-btn primary"
-              :disabled="phase < 4"
-              @click="handleStart模拟"
-            >
-              启动双平台模拟
-            </button>
+          </template>
+        </template>
+        <template v-if="i===3">
+          <p class="description">按发布日期查看本轮原文。推演时，每篇报道会在首次讨论前出现一次。</p>
+          <div v-if="phase>=3 && posts.length" class="initial-posts-section">
+            <div class="preview-header"><span class="preview-title">初始报道 · {{ fmt(posts.length) }} 条原文</span><span class="preview-meta">{{ uniquePostSources }} 个发布来源</span></div>
+            <div class="posts-timeline">
+              <details v-for="post in visiblePosts" :key="post.evidence_id" class="timeline-item" @toggle="readRole">
+                <summary><span class="post-role">{{ post.poster_name || post.source }} · {{ post.published_at?.slice(0,10) }}</span><span class="org-tag">机构原文</span>
+                  <span class="source-title">{{ post.title || post.content.slice(0,55) }}</span></summary>
+                <div class="timeline-content"><p class="post-text">{{ post.content }}</p>
+                  <button class="inline" @click="locate(post.evidence_id)">在图谱中定位</button>
+                  <a v-if="isWeb(post.url)" class="inline" :href="post.url" target="_blank" rel="noopener noreferrer">打开原始报道 ↗</a></div>
+              </details>
+            </div>
           </div>
-        </div>
+          <p v-if="phase===3 && !posts.length && !error">正在载入引用原文…</p>
+        </template>
+        <template v-if="i===4">
+          <p class="description">{{ ready ? '角色、双平台与引用原文已准备好。' : '等待前面的步骤完成。' }}</p>
+          <div class="action-btn-group">
+            <button class="action-btn primary" :disabled="!ready" @click="startRun">{{ action }} →</button>
+            <RouterLink v-if="ready && simulation.report?.status==='completed'" class="action-btn secondary"
+              :to="{name:'Report',params:{reportId:simulation.report_id}}">查看本轮报告</RouterLink>
+          </div>
+        </template>
       </div>
     </div>
-
-    <!-- Profile Detail Modal -->
-    <Transition name="modal">
-      <div v-if="selectedProfile" class="profile-modal-overlay" @click.self="selectedProfile = null">
-        <div class="profile-modal">
-          <div class="modal-header">
-          <div class="modal-header-info">
-            <div class="modal-name-row">
-              <span class="modal-realname">{{ selectedProfile.username }}</span>
-              <span class="modal-username">@{{ selectedProfile.name }}</span>
-            </div>
-            <span class="modal-profession">{{ selectedProfile.profession }}</span>
-          </div>
-          <button class="close-btn" @click="selectedProfile = null">×</button>
-        </div>
-        
-        <div class="modal-body">
-          <!-- 基本信息 -->
-          <div class="modal-info-grid">
-            <div class="info-item">
-              <span class="info-label">表观年龄</span>
-              <span class="info-value">{{ selectedProfile.age || '-' }} 岁</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">表观性别</span>
-              <span class="info-value">{{ { male: '男', female: '女', other: '其他' }[selectedProfile.gender] || selectedProfile.gender }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">国家/地区</span>
-              <span class="info-value">{{ selectedProfile.country || '-' }}</span>
-            </div>
-            <div class="info-item">
-              <span class="info-label">表观 MBTI</span>
-              <span class="info-value mbti">{{ selectedProfile.mbti || '-' }}</span>
-            </div>
-          </div>
-
-          <!-- 简介 -->
-          <div class="modal-section">
-            <span class="section-label">个人简介</span>
-            <p class="section-bio">{{ selectedProfile.bio || '暂无简介' }}</p>
-          </div>
-
-          <!-- 关注话题 -->
-          <div class="modal-section" v-if="selectedProfile.interested_topics?.length">
-            <span class="section-label">关注话题</span>
-            <div class="topics-grid">
-              <span 
-                v-for="topic in selectedProfile.interested_topics" 
-                :key="topic" 
-                class="topic-item"
-              >{{ topic }}</span>
-            </div>
-          </div>
-
-          <!-- 详细人设 -->
-          <div class="modal-section" v-if="selectedProfile.persona">
-            <span class="section-label">详细人设背景</span>
-            
-            <!-- 人设维度概览 -->
-            <div class="persona-dimensions">
-              <div class="dimension-card">
-                <span class="dim-title">事件全景经历</span>
-                <span class="dim-desc">在此事件中的完整行为轨迹</span>
-              </div>
-              <div class="dimension-card">
-                <span class="dim-title">行为模式侧写</span>
-                <span class="dim-desc">经验总结与行事风格偏好</span>
-              </div>
-              <div class="dimension-card">
-                <span class="dim-title">独特记忆印记</span>
-                <span class="dim-desc">基于现实种子形成的记忆</span>
-              </div>
-              <div class="dimension-card">
-                <span class="dim-title">社会关系网络</span>
-                <span class="dim-desc">个体链接与交互图谱</span>
-              </div>
-            </div>
-
-            <div class="persona-content">
-              <p class="section-persona">{{ selectedProfile.persona }}</p>
-            </div>
-          </div>
+    <details class="system-logs" open>
+      <summary>{{ live ? '处理日志' : '回放日志' }}</summary>
+      <div class="log-content" ref="log">
+        <div class="log-line" v-for="(line,i) in layout.systemLogs.value" :key="i">
+          <span class="log-time">{{ line.time }}</span><span class="log-msg">{{ line.msg }}</span>
         </div>
       </div>
-      </div>
-    </Transition>
-
-    <!-- Bottom Info / Logs -->
-    <div class="system-logs">
-      <div class="log-header">
-        <span class="log-title">系统面板</span>
-        <span class="log-id">{{ simulationId || 'NO_SIMULATION' }}</span>
-      </div>
-      <div class="log-content" ref="logContentRef">
-        <div class="log-line" v-for="(log, idx) in systemLogs" :key="idx">
-          <span class="log-time">{{ log.time }}</span>
-          <span class="log-msg">{{ log.msg }}</span>
-        </div>
-      </div>
-    </div>
+    </details>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, inject, watch, watchEffect, onMounted, onUnmounted, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
-import { prepareSimulation, getPrepareStatus, getSimulationProfilesRealtime, getSimulationConfig, getSimulationConfigRealtime } from '@/api'
-import { useAutoScroll } from '../../utils/useAutoScroll'
+import { apiMode, getSimulation, prepareSimulation, getSimulationConfig } from '@/api'
 import { usePolling } from '../../utils/usePolling'
+import { useReplay } from '../../utils/replay'
+import ReplayBar from './ReplayBar.vue'
 
+const props = defineProps({ simulationId: String })
+const layout = inject('consoleLayout')
 const router = useRouter()
-
-// Auto-scroll composables
-const { containerRef: scrollContainerRef, forceScrollToBottom: forceScrollContainerToBottom } = useAutoScroll()
-const { containerRef: profilesListRef, scrollToBottom: scrollProfilesToBottom } = useAutoScroll()
-const { containerRef: agentsCardsRef, scrollToBottom: scrollAgentsToBottom } = useAutoScroll()
-const { containerRef: logContentRef, scrollToBottom: scrollLogToBottom } = useAutoScroll()
-
-const scrollToActiveCard = () => {
-  nextTick(() => {
-    const activeCard = scrollContainerRef.value?.querySelector('.step-card.active')
-    if (activeCard) {
-      activeCard.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
+const live = apiMode === 'live'
+const names = ['模拟实例初始化','生成角色人设','双平台模拟配置','引入机构报道','准备完成']
+const error = ref(''), simulation = ref(null), config = ref(null), rounds = ref(3)
+const scroll = ref(null), log = ref(null)
+const plan = computed(() => simulation.value?.preparation?.status === 'completed' ? simulation.value.preparation.payload : null)
+const profiles = computed(() => simulation.value?.preparation?.payload?.profiles || simulation.value?.profiles || [])
+const scheduled = computed(() => plan.value?.schedule==='one-turn-per-person')
+const roleList = ref(null)
+const isWeb = url => /^https?:\/\//i.test(url || '')
+function locate(id) {
+  layout.setFocus([id])
+  layout.viewMode.value = matchMedia('(max-width: 720px)').matches ? 'graph' : 'split'
+  layout.locateEvidence?.(id)
+}
+const channels = computed(() => [['twitter_config','资讯广场'],['reddit_config','话题社区']]
+  .filter(([key]) => config.value?.[key]).map(([key,label]) => ({key,label,...config.value[key]})))
+const hourly = computed(() => {
+  const { agents_per_hour_min:min, agents_per_hour_max:max } = config.value.time_config
+  return min === max ? max : min + '–' + max
+})
+const population = computed(() => [...profiles.value, ...(plan.value?.publishers || [])])
+const institutionCount = computed(() => population.value.filter(item => item.entity_type === 'organization').length)
+const peopleCount = computed(() => population.value.filter(item => item.entity_type !== 'organization').length)
+const posts = computed(() => config.value?.event_config?.initial_posts || [])
+const uniquePostSources = computed(() => new Set(posts.value.map(post => post.poster_name || post.source).filter(Boolean)).size)
+const profileQuery = ref('')
+const profileFilter = ref('all')
+const profileFilters = computed(() => [
+  { key:'all', label:'全部', count:population.value.length },
+  { key:'person', label:'个人', count:peopleCount.value },
+  { key:'organization', label:'机构', count:institutionCount.value },
+])
+const filteredProfiles = computed(() => {
+  const query = profileQuery.value.toLocaleLowerCase()
+  return population.value.filter(item => {
+    if (profileFilter.value === 'person' && item.entity_type === 'organization') return false
+    if (profileFilter.value === 'organization' && item.entity_type !== 'organization') return false
+    return !query || [item.name,item.username,item.profession,item.focus,item.bio,item.mbti,item.stance,item.activity_window,...(item.interested_topics || [])].filter(Boolean)
+      .some(value => String(value).toLocaleLowerCase().includes(query))
   })
-}
-
-const props = defineProps({
-  simulationId: String,  // 从父组件传入
-  projectData: Object,
-  graphData: Object,
-  systemLogs: Array,
-  hasSimulationRun: { type: Boolean, default: false },  // 是否已有模拟运行结果
-  existingReportId: { type: String, default: null },  // 已存在的 report ID
-  isSimulationRunning: { type: Boolean, default: false }  // 模拟是否正在运行中
 })
-
-const emit = defineEmits(['go-back', 'next-step', 'add-log', 'update-status'])
-
-// State
-const phase = ref(0) // 0: 初始化, 1: 生成人设, 2: 生成配置, 3: 完成
-const taskId = ref(null)
-const prepareProgress = ref(0)
-const currentStage = ref('')
-const progressMessage = ref('')
-const profiles = ref([])
-const entityTypes = ref([])
-const expectedTotal = ref(null)
-const simulationConfig = ref(null)
-const selectedProfile = ref(null)
-const showProfilesDetail = ref(true)
-
-// 日志去重：记录上一次输出的关键信息
-let lastLoggedMessage = ''
-let lastLoggedProfileCount = 0
-let lastLoggedConfigStage = ''
-
-// 模拟轮数配置
-const useCustomRounds = ref(false) // 默认使用自动配置轮数
-const customMaxRounds = ref(40)   // 默认推荐40轮
-
-// Watch stage to update phase（只允许前进，不允许回退）
-watch(currentStage, (newStage) => {
-  if (newStage === '生成Agent人设' || newStage === 'generating_profiles') {
-    if (phase.value < 1) phase.value = 1
-  } else if (newStage === '生成模拟配置' || newStage === 'generating_config') {
-    if (phase.value < 2) {
-      phase.value = 2
-      addLog('开始生成双平台模拟配置...')
-    }
-    // 进入配置生成阶段，开始轮询配置（start 幂等，重复调用安全）
-    startConfigPolling()
-  } else if (newStage === '准备模拟脚本' || newStage === 'copying_scripts') {
-    if (phase.value < 3) phase.value = 3
-  } else if (newStage === '最终检查' || newStage === 'final_validation') {
-    if (phase.value < 3) phase.value = 3
+const minutes = computed(() => config.value?.time_config?.minutes_per_round || 30)
+const stats = computed(() => [[population.value.length,'参与者池'],[rounds.value,'推演轮数'],[scheduled.value ? profiles.value.length : profiles.value.length * rounds.value,'计划发言']])
+const populationStats = computed(() => [
+  { value:population.value.length, label:'参与者池' },
+  { value:peopleCount.value, label:'个人角色' },
+  { value:institutionCount.value, label:'机构来源' },
+  { value:new Set(profiles.value.map(p => p.mbti).filter(Boolean)).size, label:'性格类型' },
+])
+const clock = useReplay('prepare', 16000, !live)
+const phase = computed(() => {
+  if (!simulation.value) return 0
+  if (!plan.value && simulation.value.preparation) return 1
+  if (!config.value) return live ? 3 : 0
+  if (live || clock.done.value) return 5
+  const elapsed = clock.elapsed.value
+  return elapsed < 2300 ? 0 : elapsed < 7500 ? 1 : elapsed < 10500 ? 2 : elapsed < 15400 ? 3 : 4
+})
+const ready = computed(() => !error.value && phase.value===5)
+const visibleProfiles = computed(() => {
+  if (phase.value < 1) return []
+  const list = filteredProfiles.value
+  return live || phase.value > 1 || profileQuery.value || profileFilter.value !== 'all' ? list :
+    list.slice(0, Math.max(1, Math.ceil((clock.elapsed.value - 2300) / 5200 * list.length)))
+})
+watch([profileQuery, profileFilter], () => {
+  if (roleList.value) roleList.value.scrollTop = 0
+  if (!live && !clock.done.value && !clock.paused.value) clock.toggle()
+})
+const visiblePosts = computed(() => phase.value > 3 ? posts.value :
+  posts.value.slice(0, Math.max(1, Math.ceil((clock.elapsed.value - 10500) / 4900 * posts.value.length))))
+const fmt = n => n?.toLocaleString('zh-CN')
+const action = computed(() => ({ completed:'查看推演结果', running:'查看推演进度', stopping:'查看推演进度',
+  stopped:'继续推演', failed:'继续推演' })[simulation.value?.status] || '开始角色推演')
+const { start, stop } = usePolling(load, 1400)
+let mounted = true
+async function load() {
+  error.value = ''
+  const res = await getSimulation(props.simulationId)
+  if (!mounted) return
+  if (!res.success) { error.value = res.error || '读取推演失败'; stop(); return }
+  if (!simulation.value) layout.loadGraph(res.data.graph_id)
+  simulation.value = res.data
+  rounds.value = res.data.rounds
+  const prep = res.data.preparation
+  if (['running','pending'].includes(prep?.status)) { start(); return }
+  stop()
+  if (prep?.status === 'failed') { error.value = prep.error || '生成方案失败'; return }
+  layout.setFocus(plan.value?.citations)
+  const response = await getSimulationConfig(props.simulationId)
+  if (!mounted) return
+  if (!response.success) { error.value = response.error || '无法读取初始报道'; return }
+  config.value = response.data.config
+  if (!posts.value.length || !profiles.value.length) { error.value = '推演缺少角色或原文资料。'; return }
+  clock.play()
+}
+async function retry() {
+  if (simulation.value?.preparation?.status === 'failed') {
+    const response = await prepareSimulation({ simulation_id: props.simulationId })
+    if (!response.success) { error.value = response.error; return }
+  }
+  await load()
+}
+function readRole(event) {
+  if (event.target.open && !live && !clock.done.value && !clock.paused.value) clock.toggle()
+}
+function replay() { clock.restart(); scroll.value.scrollTop = 0; layout.setFocus(plan.value?.citations) }
+function startRun() {
+  const action = ['running','stopping','completed'].includes(simulation.value.status) ? 'view' : 'start'
+  const query = { action }
+  if (live && simulation.value.status === 'ready') query.maxRounds = rounds.value
+  router.push({ name:'SimulationRun', params:{ simulationId:props.simulationId }, query })
+}
+watchEffect(() => {
+  layout.setStatus(error.value ? 'error' : ready.value ? 'completed' : 'processing',
+    error.value ? '准备失败' : ready.value ? '就绪' : clock.paused.value ? '已暂停' : '准备中')
+})
+watch(phase, async i => {
+  layout.addLog((live ? '' : '回放 · ') + (names[i] || '环境已就绪，可以开始推演'))
+  await nextTick()
+  if (log.value) log.value.scrollTop = log.value.scrollHeight
+  const cards = scroll.value?.querySelectorAll('.step-card')
+  if (cards && !live) {
+    const card = cards[Math.min(i,4)]
+    const container = scroll.value
+    if (card && container) container.scrollTo({ top:card.offsetTop - cards[0].offsetTop, behavior:'smooth' })
   }
 })
-
-watch(phase, (newPhase) => {
-  if (newPhase === 4) {
-    nextTick(() => forceScrollContainerToBottom())
-  }
-})
-
-// 从配置中计算自动生成的轮数（不使用硬编码默认值）
-const autoGeneratedRounds = computed(() => {
-  if (!simulationConfig.value?.time_config) {
-    return null // 配置未生成时返回 null
-  }
-  const totalHours = simulationConfig.value.time_config.total_simulation_hours
-  const minutesPerRound = simulationConfig.value.time_config.minutes_per_round
-  if (!totalHours || !minutesPerRound) {
-    return null // 配置数据不完整时返回 null
-  }
-  const calculatedRounds = Math.floor((totalHours * 60) / minutesPerRound)
-  // 限制最大轮数为40，避免模拟时间过长
-  return Math.min(Math.max(calculatedRounds, 10), 40)
-})
-
-// Polling (sequential: waits for previous request before scheduling next)
-const { start: startPolling, stop: stopPolling } = usePolling(() => pollPrepareStatus(), 2000)
-const { start: startProfilesPolling, stop: stopProfilesPolling } = usePolling(() => fetchProfilesRealtime(), 3000)
-const { start: startConfigPolling, stop: stopConfigPolling } = usePolling(() => fetchConfigRealtime(), 2000)
-
-// Computed
-const displayProfiles = computed(() => {
-  if (showProfilesDetail.value) {
-    return profiles.value
-  }
-  return profiles.value.slice(0, 6)
-})
-
-// 根据agent_id获取对应的username
-const getAgentUsername = (agentId) => {
-  if (profiles.value && profiles.value.length > agentId && agentId >= 0) {
-    const profile = profiles.value[agentId]
-    return profile?.username || `agent_${agentId}`
-  }
-  return `agent_${agentId}`
-}
-
-// 计算所有人设的关联话题总数
-const totalTopicsCount = computed(() => {
-  return profiles.value.reduce((sum, p) => {
-    return sum + (p.interested_topics?.length || 0)
-  }, 0)
-})
-
-// Methods
-const addLog = (msg) => {
-  emit('add-log', msg)
-}
-
-// 进入已有的模拟运行结果（只查看，不启动新模拟）
-const goToExistingSimulation = () => {
-  if (props.simulationId) {
-    router.push({
-      name: 'SimulationRun',
-      params: { simulationId: props.simulationId },
-      query: { action: 'view' }
-    })
-  }
-}
-
-// 处理开始模拟按钮点击
-const handleStartSimulation = () => {
-  // 构建传递给父组件的参数
-  const params = {}
-  
-  if (useCustomRounds.value) {
-    // 用户自定义轮数，传递 max_rounds 参数
-    params.maxRounds = customMaxRounds.value
-    addLog(`开始模拟，自定义轮数: ${customMaxRounds.value} 轮`)
-  } else {
-    // 用户选择保持自动生成的轮数，不传递 max_rounds 参数
-    addLog(`开始模拟，使用自动配置轮数: ${autoGeneratedRounds.value} 轮`)
-  }
-  
-  emit('next-step', params)
-}
-
-const truncateBio = (bio) => {
-  if (bio.length > 80) {
-    return bio.substring(0, 80) + '...'
-  }
-  return bio
-}
-
-const selectProfile = (profile) => {
-  selectedProfile.value = profile
-}
-
-// 自动开始准备模拟
-const startPrepareSimulation = async () => {
-  if (!props.simulationId) {
-    addLog('错误：缺少 simulationId')
-    emit('update-status', 'error')
-    return
-  }
-  
-  // 标记第一步完成，开始第二步
-  phase.value = 1
-  addLog(`模拟实例已创建: ${props.simulationId}`)
-  addLog('正在准备模拟环境...')
-  emit('update-status', 'processing')
-  
-  try {
-    const res = await prepareSimulation({
-      simulation_id: props.simulationId,
-      use_llm_for_profiles: true,
-      parallel_profile_count: 5
-    })
-    
-    if (res.success && res.data) {
-      if (res.data.already_prepared) {
-        addLog('检测到已有完成的准备工作，直接使用')
-        await loadPreparedData()
-        return
-      }
-      
-      taskId.value = res.data.task_id
-      addLog(`准备任务已启动`)
-      addLog(`  └─ Task ID: ${res.data.task_id}`)
-      
-      // 立即设置预期Agent总数（从prepare接口返回值获取）
-      if (res.data.expected_entities_count) {
-        expectedTotal.value = res.data.expected_entities_count
-        addLog(`从情报网络读取到 ${res.data.expected_entities_count} 个实体`)
-        if (res.data.entity_types && res.data.entity_types.length > 0) {
-          addLog(`  └─ 实体类型: ${res.data.entity_types.join(', ')}`)
-        }
-      }
-      
-      addLog('开始轮询准备进度...')
-      // 开始轮询进度
-      startPolling()
-      // 开始实时获取 Profiles
-      startProfilesPolling()
-      scrollToActiveCard()
-    } else {
-      addLog(`准备失败: ${res.error || '未知错误'}`)
-      emit('update-status', 'error')
-    }
-  } catch (err) {
-    addLog(`准备异常: ${err.message}`)
-    emit('update-status', 'error')
-  }
-}
-
-
-const pollPrepareStatus = async () => {
-  if (!taskId.value && !props.simulationId) return
-  
-  try {
-    const res = await getPrepareStatus({
-      task_id: taskId.value,
-      simulation_id: props.simulationId
-    })
-    
-    if (res.success && res.data) {
-      const data = res.data
-      
-      // 更新进度
-      prepareProgress.value = data.progress || 0
-      progressMessage.value = data.message || ''
-      
-      // 解析阶段信息并输出详细日志
-      if (data.progress_detail) {
-        currentStage.value = data.progress_detail.current_stage_name || ''
-        
-        // 输出详细进度日志（避免重复）
-        const detail = data.progress_detail
-        const logKey = `${detail.current_stage}-${detail.current_item}-${detail.total_items}`
-        if (logKey !== lastLoggedMessage && detail.item_description) {
-          lastLoggedMessage = logKey
-          const stageInfo = `[${detail.stage_index}/${detail.total_stages}]`
-          if (detail.total_items > 0) {
-            addLog(`${stageInfo} ${detail.current_stage_name}: ${detail.current_item}/${detail.total_items} - ${detail.item_description}`)
-          } else {
-            addLog(`${stageInfo} ${detail.current_stage_name}: ${detail.item_description}`)
-          }
-        }
-      } else if (data.message) {
-        // 从消息中提取阶段
-        const match = data.message.match(/\[(\d+)\/(\d+)\]\s*([^:]+)/)
-        if (match) {
-          currentStage.value = match[3].trim()
-        }
-        // 输出消息日志（避免重复）
-        if (data.message !== lastLoggedMessage) {
-          lastLoggedMessage = data.message
-          addLog(data.message)
-        }
-      }
-      
-      // 检查是否完成
-      if (data.status === 'completed' || data.status === 'ready' || data.already_prepared) {
-        addLog('✓ 准备工作已完成')
-        stopPolling()
-        stopProfilesPolling()
-        await loadPreparedData()
-      } else if (data.status === 'failed') {
-        addLog(`✗ 准备失败: ${data.error || '未知错误'}`)
-        stopPolling()
-        stopProfilesPolling()
-      }
-    }
-  } catch (err) {
-    console.warn('轮询状态失败:', err)
-    throw err
-  }
-}
-
-const fetchProfilesRealtime = async () => {
-  if (!props.simulationId) return
-  
-  try {
-    const res = await getSimulationProfilesRealtime(props.simulationId, 'reddit')
-    
-    if (res.success && res.data) {
-      const prevCount = profiles.value.length
-      profiles.value = res.data.profiles || []
-      // 只有当 API 返回有效值时才更新，避免覆盖已有的有效值
-      if (res.data.total_expected) {
-        expectedTotal.value = res.data.total_expected
-      }
-      
-      // 提取实体类型
-      const types = new Set()
-      profiles.value.forEach(p => {
-        if (p.entity_type) types.add(p.entity_type)
-      })
-      entityTypes.value = Array.from(types)
-      
-      // 输出 Profile 生成进度日志（仅当数量变化时）
-      const currentCount = profiles.value.length
-      if (currentCount > 0 && currentCount !== lastLoggedProfileCount) {
-        lastLoggedProfileCount = currentCount
-        const total = expectedTotal.value || '?'
-        const latestProfile = profiles.value[currentCount - 1]
-        const profileName = latestProfile?.name || latestProfile?.username || `Agent_${currentCount}`
-        if (currentCount === 1) {
-          addLog(`开始生成Agent人设...`)
-        }
-        addLog(`→ Agent人设 ${currentCount}/${total}: ${profileName} (${latestProfile?.profession || '未知职业'})`)
-
-        // 自动滚动 profiles 列表
-        nextTick(() => {
-          scrollProfilesToBottom()
-        })
-
-        // 如果全部生成完成
-        if (expectedTotal.value && currentCount >= expectedTotal.value) {
-          addLog(`✓ 全部 ${currentCount} 个Agent人设生成完成`)
-        }
-      }
-    }
-  } catch (err) {
-    console.warn('获取 Profiles 失败:', err)
-    throw err
-  }
-}
-
-const fetchConfigRealtime = async () => {
-  if (!props.simulationId) return
-  
-  try {
-    const res = await getSimulationConfigRealtime(props.simulationId)
-    
-    if (res.success && res.data) {
-      const data = res.data
-      
-      // 输出配置生成阶段日志（避免重复）
-      if (data.generation_stage && data.generation_stage !== lastLoggedConfigStage) {
-        lastLoggedConfigStage = data.generation_stage
-        if (data.generation_stage === 'generating_profiles') {
-          addLog('正在生成Agent人设配置...')
-        } else if (data.generation_stage === 'generating_config') {
-          addLog('正在调用LLM生成模拟配置参数...')
-        }
-      }
-      
-      // 如果配置已生成
-      if (data.config_generated && data.config) {
-        simulationConfig.value = data.config
-        addLog('✓ 模拟配置生成完成')
-        
-        // 显示详细配置摘要
-        if (data.summary) {
-          addLog(`  ├─ Agent数量: ${data.summary.total_agents}个`)
-          addLog(`  ├─ 模拟时长: ${data.summary.simulation_hours}小时`)
-          addLog(`  ├─ 初始帖子: ${data.summary.initial_posts_count}条`)
-          addLog(`  ├─ 热点话题: ${data.summary.hot_topics_count}个`)
-          addLog(`  └─ 平台配置: Twitter ${data.summary.has_twitter_config ? '✓' : '✗'}, Reddit ${data.summary.has_reddit_config ? '✓' : '✗'}`)
-        }
-        
-        // 显示时间配置详情
-        if (data.config.time_config) {
-          const tc = data.config.time_config
-          addLog(`时间配置: 每轮${tc.minutes_per_round}分钟, 共${Math.floor((tc.total_simulation_hours * 60) / tc.minutes_per_round)}轮`)
-        }
-        
-        // 显示事件配置
-        if (data.config.event_config?.narrative_direction) {
-          const narrative = data.config.event_config.narrative_direction
-          addLog(`叙事方向: ${narrative.length > 50 ? narrative.substring(0, 50) + '...' : narrative}`)
-        }
-        
-        // 自动滚动 agents 列表
-        nextTick(() => {
-          scrollAgentsToBottom()
-        })
-
-        stopConfigPolling()
-        phase.value = 4
-        addLog('✓ 环境搭建完成，可以开始模拟')
-        emit('update-status', 'completed')
-      }
-    }
-  } catch (err) {
-    console.warn('获取 Config 失败:', err)
-    throw err
-  }
-}
-
-const loadPreparedData = async () => {
-  if (phase.value < 2) phase.value = 2
-  addLog('正在加载已有配置数据...')
-
-  // 最后获取一次 Profiles
-  await fetchProfilesRealtime()
-  addLog(`已加载 ${profiles.value.length} 个Agent人设`)
-
-  // 获取配置（使用实时接口）
-  try {
-    const res = await getSimulationConfigRealtime(props.simulationId)
-    if (res.success && res.data) {
-      if (res.data.config_generated && res.data.config) {
-        simulationConfig.value = res.data.config
-        addLog('✓ 模拟配置加载成功')
-        
-        // 显示详细配置摘要
-        if (res.data.summary) {
-          addLog(`  ├─ Agent数量: ${res.data.summary.total_agents}个`)
-          addLog(`  ├─ 模拟时长: ${res.data.summary.simulation_hours}小时`)
-          addLog(`  └─ 初始帖子: ${res.data.summary.initial_posts_count}条`)
-        }
-        
-        addLog('✓ 环境搭建完成，可以开始模拟')
-        phase.value = 4
-        emit('update-status', 'completed')
-      } else {
-        // 配置尚未生成，开始轮询
-        addLog('配置生成中，开始轮询等待...')
-        startConfigPolling()
-        scrollToActiveCard()
-      }
-    }
-  } catch (err) {
-    addLog(`加载配置失败: ${err.message}`)
-    emit('update-status', 'error')
-  }
-}
-
-// Scroll log to bottom
-watch(() => props.systemLogs?.length, () => {
-  nextTick(() => scrollLogToBottom())
-})
-
 onMounted(() => {
-  // 自动开始准备流程
-  if (props.simulationId) {
-    addLog('Step2 环境搭建初始化')
-    startPrepareSimulation()
-  }
+  layout.setStepInfo(2,'环境搭建')
+  layout.setCurrentPhase(2)
+  layout.viewMode.value = matchMedia('(max-width: 720px)').matches ? 'workbench' : 'split'
+  layout.addLog(live ? '读取推演方案与引用原文' : '回放 · 模拟实例初始化')
+  load()
 })
-
-onUnmounted(() => {
-  stopPolling()
-  stopProfilesPolling()
-  stopConfigPolling()
-})
+onUnmounted(() => { mounted = false })
 </script>
-
 <style scoped>
+.live-rounds {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.live-rounds select {
+  border: 1px solid #ccc;
+  border-radius: 5px;
+  padding: 6px 10px;
+  background: #fff;
+}
+
 .env-setup-panel {
   height: 100%;
   display: flex;
@@ -1473,658 +660,6 @@ onUnmounted(() => {
   overflow: hidden;
 }
 
-.profile-topics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.topic-tag {
-  font-size: 10px;
-  color: #1565C0;
-  background: #E3F2FD;
-  padding: 2px 8px;
-  border-radius: 10px;
-}
-
-.topic-more {
-  font-size: 10px;
-  color: #999;
-  padding: 2px 6px;
-}
-
-/* Config Preview */
-/* Config Detail Panel */
-.config-detail-panel {
-  margin-top: 16px;
-}
-
-.config-block {
-  margin-top: 16px;
-  border-top: 1px solid #E5E5E5;
-  padding-top: 12px;
-}
-
-.config-block:first-child {
-  margin-top: 0;
-  border-top: none;
-  padding-top: 0;
-}
-
-.config-block-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 12px;
-}
-
-.config-block-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: #666;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.config-block-badge {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
-  background: #F1F5F9;
-  color: #475569;
-  padding: 2px 8px;
-  border-radius: 10px;
-}
-
-/* Config Grid */
-.config-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 12px;
-}
-
-.config-item {
-  background: #F9F9F9;
-  padding: 12px 14px;
-  border-radius: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.config-item-label {
-  font-size: 11px;
-  color: #94A3B8;
-}
-
-.config-item-value {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 16px;
-  font-weight: 600;
-  color: #1E293B;
-}
-
-/* Time Periods */
-.time-periods {
-  margin-top: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.period-item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 12px;
-  background: #F9F9F9;
-  border-radius: 6px;
-}
-
-.period-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: #64748B;
-  min-width: 70px;
-}
-
-.period-hours {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
-  color: #475569;
-  flex: 1;
-}
-
-.period-multiplier {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
-  font-weight: 600;
-  color: #6366F1;
-  background: #EEF2FF;
-  padding: 2px 6px;
-  border-radius: 4px;
-}
-
-/* Agents Cards */
-.agents-cards {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-  max-height: 400px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.agents-cards::-webkit-scrollbar {
-  width: 4px;
-}
-
-.agents-cards::-webkit-scrollbar-thumb {
-  background: #DDD;
-  border-radius: 2px;
-}
-
-.agents-cards::-webkit-scrollbar-thumb:hover {
-  background: #CCC;
-}
-
-.agent-card {
-  background: #F9F9F9;
-  border: 1px solid #E5E5E5;
-  border-radius: 6px;
-  padding: 14px;
-  transition: all 0.2s ease;
-}
-
-.agent-card:hover {
-  border-color: #999;
-  background: #FFF;
-}
-
-/* Agent Card Header */
-.agent-card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 14px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid #F1F5F9;
-}
-
-.agent-identity {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.agent-id {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
-  color: #94A3B8;
-}
-
-.agent-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: #1E293B;
-}
-
-.agent-tags {
-  display: flex;
-  gap: 6px;
-}
-
-.agent-type {
-  font-size: 10px;
-  color: #64748B;
-  background: #F1F5F9;
-  padding: 2px 8px;
-  border-radius: 4px;
-}
-
-.agent-stance {
-  font-size: 10px;
-  font-weight: 500;
-  text-transform: uppercase;
-  padding: 2px 8px;
-  border-radius: 4px;
-}
-
-.stance-neutral {
-  background: #F1F5F9;
-  color: #64748B;
-}
-
-.stance-supportive {
-  background: #DCFCE7;
-  color: #16A34A;
-}
-
-.stance-opposing {
-  background: #FEE2E2;
-  color: #DC2626;
-}
-
-.stance-observer {
-  background: #FEF3C7;
-  color: #D97706;
-}
-
-/* Agent Timeline */
-.agent-timeline {
-  margin-bottom: 14px;
-}
-
-.timeline-label {
-  display: block;
-  font-size: 10px;
-  color: #94A3B8;
-  margin-bottom: 6px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.mini-timeline {
-  display: flex;
-  gap: 2px;
-  height: 16px;
-  background: #F8FAFC;
-  border-radius: 4px;
-  padding: 3px;
-}
-
-.timeline-hour {
-  flex: 1;
-  background: #E2E8F0;
-  border-radius: 2px;
-  transition: all 0.2s;
-}
-
-.timeline-hour.active {
-  background: linear-gradient(180deg, #6366F1, #818CF8);
-}
-
-.timeline-marks {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 4px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 9px;
-  color: #94A3B8;
-}
-
-/* Agent Params */
-.agent-params {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.param-group {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.param-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.param-item .param-label {
-  font-size: 10px;
-  color: #94A3B8;
-}
-
-.param-item .param-value {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 12px;
-  font-weight: 600;
-  color: #475569;
-}
-
-.param-value.with-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.mini-bar {
-  height: 4px;
-  background: linear-gradient(90deg, #6366F1, #A855F7);
-  border-radius: 2px;
-  min-width: 4px;
-  max-width: 40px;
-}
-
-.param-value.positive {
-  color: #16A34A;
-}
-
-.param-value.negative {
-  color: #DC2626;
-}
-
-.param-value.neutral {
-  color: #64748B;
-}
-
-.param-value.highlight {
-  color: #6366F1;
-}
-
-/* Platforms Grid */
-.platforms-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-
-.platform-card {
-  background: #F9F9F9;
-  padding: 14px;
-  border-radius: 6px;
-}
-
-.platform-card-header {
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid #E5E5E5;
-}
-
-.platform-name {
-  font-size: 13px;
-  font-weight: 600;
-  color: #333;
-}
-
-.platform-params {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.param-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.param-label {
-  font-size: 12px;
-  color: #64748B;
-}
-
-.param-value {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 12px;
-  font-weight: 600;
-  color: #1E293B;
-}
-
-/* Reasoning Content */
-.reasoning-content {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.reasoning-item {
-  padding: 12px 14px;
-  background: #F9F9F9;
-  border-radius: 6px;
-}
-
-.reasoning-text {
-  font-size: 13px;
-  color: #555;
-  line-height: 1.7;
-  margin: 0;
-}
-
-/* Profile Modal */
-.profile-modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.6);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  backdrop-filter: blur(4px);
-}
-
-.profile-modal {
-  background: #FFF;
-  border-radius: 16px;
-  width: 90%;
-  max-width: 600px;
-  max-height: 85vh;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  padding: 24px;
-  background: #FFF;
-  border-bottom: 1px solid #F0F0F0;
-}
-
-.modal-header-info {
-  flex: 1;
-}
-
-.modal-name-row {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-
-.modal-realname {
-  font-size: 20px;
-  font-weight: 700;
-  color: #000;
-}
-
-.modal-username {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 13px;
-  color: #999;
-}
-
-.modal-profession {
-  font-size: 12px;
-  color: #666;
-  background: #F5F5F5;
-  padding: 4px 10px;
-  border-radius: 4px;
-  display: inline-block;
-  font-weight: 500;
-}
-
-.close-btn {
-  width: 32px;
-  height: 32px;
-  border: none;
-  background: none;
-  color: #999;
-  border-radius: 50%;
-  font-size: 24px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-  transition: color 0.2s;
-  padding: 0;
-}
-
-.close-btn:hover {
-  color: #333;
-}
-
-.modal-body {
-  padding: 24px;
-  overflow-y: auto;
-  flex: 1;
-}
-
-/* 基本信息网格 */
-.modal-info-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 24px 16px;
-  margin-bottom: 32px;
-  padding: 0;
-  background: transparent;
-  border-radius: 0;
-}
-
-.info-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.info-label {
-  font-size: 11px;
-  color: #999;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  font-weight: 600;
-}
-
-.info-value {
-  font-size: 15px;
-  font-weight: 600;
-  color: #333;
-}
-
-.info-value.mbti {
-  font-family: 'JetBrains Mono', monospace;
-  color: #FF5722;
-}
-
-/* 模块区域 */
-.modal-section {
-  margin-bottom: 28px;
-}
-
-.section-label {
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  color: #999;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 12px;
-}
-
-.section-bio {
-  font-size: 14px;
-  color: #333;
-  line-height: 1.6;
-  margin: 0;
-  padding: 16px;
-  background: #F9F9F9;
-  border-radius: 6px;
-  border-left: 3px solid #E0E0E0;
-}
-
-/* 话题标签 */
-.topics-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.topic-item {
-  font-size: 11px;
-  color: #1565C0;
-  background: #E3F2FD;
-  padding: 4px 10px;
-  border-radius: 12px;
-  transition: all 0.2s;
-  border: none;
-}
-
-.topic-item:hover {
-  background: #BBDEFB;
-  color: #0D47A1;
-}
-
-/* 详细人设 */
-.persona-dimensions {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.dimension-card {
-  background: #F8F9FA;
-  padding: 12px;
-  border-radius: 6px;
-  border-left: 3px solid #DDD;
-  transition: all 0.2s;
-}
-
-.dimension-card:hover {
-  background: #F0F0F0;
-  border-left-color: #999;
-}
-
-.dim-title {
-  display: block;
-  font-size: 12px;
-  font-weight: 700;
-  color: #333;
-  margin-bottom: 4px;
-}
-
-.dim-desc {
-  display: block;
-  font-size: 10px;
-  color: #888;
-  line-height: 1.4;
-}
-
-.persona-content {
-  max-height: none;
-  overflow: visible;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-}
-
-.persona-content::-webkit-scrollbar {
-  width: 4px;
-}
-
-.persona-content::-webkit-scrollbar-thumb {
-  background: #DDD;
-  border-radius: 2px;
-}
-
-.section-persona {
-  font-size: 13px;
-  color: #555;
-  line-height: 1.8;
-  margin: 0;
-  text-align: justify;
-}
-
-/* System Logs */
 .system-logs {
   background: #000;
   color: #DDD;
@@ -2179,118 +714,54 @@ onUnmounted(() => {
   word-break: break-all;
 }
 
-/* Spinner */
-.spinner-sm {
-  width: 16px;
-  height: 16px;
-  border: 2px solid #E5E5E5;
-  border-top-color: #FF5722;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-/* Orchestration Content */
-.orchestration-content {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  margin-top: 16px;
-}
-
-.box-label {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: #666;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 12px;
-}
-
-.narrative-box {
-  background: #FFFFFF;
-  padding: 20px 24px;
-  border-radius: 12px;
-  border: 1px solid #EEF2F6;
-  box-shadow: 0 4px 24px rgba(0,0,0,0.03);
-  transition: all 0.3s ease;
-}
-
-.narrative-box .box-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #666;
-  font-size: 13px;
-  letter-spacing: 0.5px;
-  margin-bottom: 12px;
-  font-weight: 600;
-}
-
-.special-icon {
-  filter: drop-shadow(0 2px 4px rgba(255, 87, 34, 0.2));
-  transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.narrative-box:hover .special-icon {
-  transform: rotate(180deg);
-}
-
-.narrative-text {
-  font-family: 'Inter', 'Noto Sans SC', system-ui, sans-serif;
-  font-size: 14px;
-  color: #334155;
-  line-height: 1.8;
-  margin: 0;
-  text-align: justify;
-  letter-spacing: 0.01em;
-}
-
-.topics-section {
-  background: #FFF;
-}
-
-.hot-topics-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.hot-topic-tag {
-  font-size: 12px;
-  color:rgba(255, 86, 34, 0.88);
-  background: #FFF3E0;
-  padding: 4px 10px;
-  border-radius: 12px;
-  font-weight: 500;
-}
-
-.hot-topic-more {
-  font-size: 11px;
-  color: #999;
-  padding: 4px 6px;
-}
-
 .initial-posts-section {
   border-top: 1px solid #EAEAEA;
   padding-top: 16px;
 }
 
+.population-summary { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin:16px 0; }
+.population-stat { border:1px solid #ececec; background:#fafafa; padding:12px; }
+.population-stat strong { display:block; font:700 20px 'JetBrains Mono',monospace; }
+.population-stat span { display:block; margin-top:4px; color:#777; font-size:11px; }
+.profile-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:12px 0; }
+.profile-filters { display:flex; flex-wrap:wrap; gap:6px; }
+.profile-filters button { border:1px solid #ddd; background:#fff; padding:6px 9px; border-radius:4px; color:#666; font-size:11px; cursor:pointer; }
+.profile-filters button.active { background:#111; border-color:#111; color:#fff; }
+.profile-toolbar input { min-width:190px; border:1px solid #ddd; padding:7px 9px; border-radius:4px; font-size:12px; }
+.preview-meta { color:#999; font-size:11px; }
+.profile-heading { display:flex; align-items:baseline; gap:8px; }
+.profile-heading b { font-size:13px; }
+.profile-username { font:10px 'JetBrains Mono',monospace; color:#999; }
+.profile-tags { display:flex; gap:6px; margin-top:6px; }
+.profile-tags span,.mbti-tag,.org-tag { display:inline-flex; align-items:center; border-radius:3px; padding:2px 6px; background:#f1f1f1; color:#666; font-size:10px; }
+.mbti-tag { background:#fbe8e1; color:#bd4c2b; font-family:'JetBrains Mono',monospace; }
+.org-tag { background:#edf3f7; color:#315f7c; }
+.profile-detail { border-top:1px solid #eee; margin-top:9px; padding-top:10px; color:#555; font-size:12px; line-height:1.6; }
+.profile-detail-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:6px; margin-top:8px; color:#777; font-size:11px; }
+.profile-topics { display:flex; gap:5px; flex-wrap:wrap; margin-top:8px; }
+.profile-topics span { border:1px solid #e5e5e5; padding:3px 6px; font-size:10px; color:#555; }
+.profile-count-note { margin:10px 0 0; color:#999; font-size:11px; }
+.platform-config-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-top:12px; }
+.platform-config-card { border:1px solid #e5e5e5; padding:12px; background:#fff; }
+.platform-config-title { display:flex; justify-content:space-between; gap:8px; font-size:12px; }
+.platform-config-title span { color:#999; font-size:10px; }
+.config-meters { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; }
+.config-meters span { background:#f7f7f7; padding:4px 6px; font:10px 'JetBrains Mono',monospace; color:#666; }
+.post-role { margin-right:6px; }
+.posts-timeline { max-height:440px; overflow:auto; }
+@media(max-width:680px){.population-summary{grid-template-columns:repeat(2,1fr)}.profile-toolbar{align-items:stretch; flex-direction:column}.profile-toolbar input{min-width:0; width:100%}.platform-config-grid{grid-template-columns:1fr}.profile-detail-grid{grid-template-columns:1fr}}
+
 .posts-timeline {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding-left: 8px;
-  border-left: 2px solid #F0F0F0;
+  padding: 0;
   margin-top: 12px;
 }
 
 .timeline-item {
   position: relative;
-  padding-left: 20px;
+  padding: 8px 0;
 }
 
 .timeline-marker {
@@ -2348,331 +819,44 @@ onUnmounted(() => {
   margin: 0;
 }
 
-/* 模拟轮数配置样式 */
-.rounds-config-section {
-  margin: 24px 0;
-  padding-top: 24px;
-  border-top: 1px solid #EAEAEA;
-}
 
-.rounds-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-}
-
-.header-left {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.section-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: #1E293B;
-}
-
-.section-desc {
-  font-size: 12px;
-  color: #94A3B8;
-}
-
-.desc-highlight {
-  font-family: 'JetBrains Mono', monospace;
-  font-weight: 600;
-  color: #1E293B;
-  background: #F1F5F9;
-  padding: 1px 6px;
-  border-radius: 4px;
-  margin: 0 2px;
-}
-
-/* Switch Control */
-.switch-control {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  padding: 4px 8px 4px 4px;
-  border-radius: 20px;
-  transition: background 0.2s;
-}
-
-.switch-control:hover {
-  background: #F8FAFC;
-}
-
-.switch-control input {
-  display: none;
-}
-
-.switch-track {
-  width: 36px;
-  height: 20px;
-  background: #E2E8F0;
-  border-radius: 10px;
-  position: relative;
-  transition: all 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
-}
-
-.switch-track::after {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 2px;
-  width: 16px;
-  height: 16px;
-  background: #FFF;
-  border-radius: 50%;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-  transition: transform 0.3s cubic-bezier(0.4, 0.0, 0.2, 1);
-}
-
-.switch-control input:checked + .switch-track {
-  background: #000;
-}
-
-.switch-control input:checked + .switch-track::after {
-  transform: translateX(16px);
-}
-
-.switch-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: #64748B;
-}
-
-.switch-control input:checked ~ .switch-label {
-  color: #1E293B;
-}
-
-/* Slider Content */
-.rounds-content {
-  animation: fadeIn 0.3s ease;
-}
-
-.slider-display {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-end;
-  margin-bottom: 16px;
-}
-
-.slider-main-value {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-}
-
-.val-num {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 24px;
-  font-weight: 700;
-  color: #000;
-}
-
-.val-unit {
-  font-size: 12px;
-  color: #666;
-  font-weight: 500;
-}
-
-.slider-meta-info {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
-  color: #64748B;
-  background: #F1F5F9;
-  padding: 4px 8px;
-  border-radius: 4px;
-}
-
-.range-wrapper {
-  position: relative;
-  padding: 0 2px;
-}
-
-.minimal-slider {
-  -webkit-appearance: none;
-  width: 100%;
-  height: 4px;
-  background: #E2E8F0;
-  border-radius: 2px;
-  outline: none;
-  background-image: linear-gradient(#000, #000);
-  background-size: var(--percent, 0%) 100%;
-  background-repeat: no-repeat;
-  cursor: pointer;
-}
-
-.minimal-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #FFF;
-  border: 2px solid #000;
-  cursor: pointer;
-  box-shadow: 0 1px 4px rgba(0,0,0,0.1);
-  transition: transform 0.1s;
-  margin-top: -6px; /* Center thumb */
-}
-
-.minimal-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.1);
-}
-
-.minimal-slider::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 2px;
-}
-
-.range-marks {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 8px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
-  color: #94A3B8;
-  position: relative;
-}
-
-.mark-recommend {
-  cursor: pointer;
-  transition: color 0.2s;
-  position: relative;
-}
-
-.mark-recommend:hover {
-  color: #000;
-}
-
-.mark-recommend.active {
-  color: #000;
-  font-weight: 600;
-}
-
-.mark-recommend::after {
-  content: '';
-  position: absolute;
-  top: -12px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 1px;
-  height: 4px;
-  background: #CBD5E1;
-}
-
-/* Auto Info */
-.auto-info-card {
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  background: #F8FAFC;
-  padding: 16px 20px;
-  border-radius: 8px;
-}
-
-.auto-value {
-  display: flex;
-  flex-direction: row;
-  align-items: baseline;
-  gap: 4px;
-  padding-right: 24px;
-  border-right: 1px solid #E2E8F0;
-}
-
-.auto-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  justify-content: center;
-}
-
-.auto-meta-row {
-  display: flex;
-  align-items: center;
-}
-
-.duration-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
-  font-weight: 500;
-  color: #64748B;
-  background: #FFFFFF;
-  border: 1px solid #E2E8F0;
-  padding: 3px 8px;
-  border-radius: 6px;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.02);
-}
-
-.auto-desc {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.auto-desc p {
-  margin: 0;
-  font-size: 13px;
-  color: #64748B;
-  line-height: 1.5;
-}
-
-.highlight-tip {
-  margin-top: 4px !important;
-  font-size: 12px !important;
-  color: #000 !important;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.highlight-tip:hover {
-  text-decoration: underline;
-}
-
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
-
-/* Modal Transition */
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity 0.3s ease;
-}
-
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
-}
-
-.modal-enter-active .profile-modal {
-  transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.modal-leave-active .profile-modal {
-  transition: all 0.3s ease-in;
-}
-
-.modal-enter-from .profile-modal,
-.modal-leave-to .profile-modal {
-  transform: scale(0.95) translateY(10px);
-  opacity: 0;
-}
+.env-setup-panel { container-type:inline-size; }
+.scroll-container { min-height:0; }
+h3 { font-size:15px; line-height:1.65; font-weight:600; }
+.brief,.role-question,.error { font-size:13px; line-height:1.7; margin:10px 0; }
+.brief,.role-question { color:#555; }
+.role-question { border-top:1px solid #ddd; padding-top:8px; }
+.error { color:#a02b1c; }
+summary,.inline { cursor:pointer; }
+.info-row a,.inline { text-decoration:underline; text-underline-offset:3px; }
+.profiles-list { max-height:390px; overflow:auto; overscroll-behavior:contain; align-items:start; }
+.profile-heading,.profile-tags,.profile-toolbar { flex-wrap:wrap; }
+.profile-username { color:#6b7280; }
+.publisher-links details + details { border-top:1px solid #eee; margin-top:8px; padding-top:8px; }
+.publisher-links p { margin:8px 0; white-space:pre-wrap; }
+.publisher-links a { text-decoration:underline; }
+.platform-config-card b::before { content:''; display:inline-block; width:7px; height:7px; border-radius:50%; background:#f26b38; margin-right:6px; }
+.platform-config-card.reddit_config b::before { background:#357493; }
+.platform-config-title span { color:#64686c; font-size:11px; }
+.timeline-content .inline { display:inline-block; margin-right:16px; }
+@container (max-width:520px) { .platform-config-grid { grid-template-columns:1fr; } .population-summary { grid-template-columns:repeat(2,1fr); } }
+.profile-card summary { font-size:13px; list-style:none; }
+.profile-card summary::-webkit-details-marker { display:none; }
+.profile-heading::after { content:'⌄'; margin-left:auto; color:#777; }
+.profile-card[open] .profile-heading::after { content:'⌃'; }
+.profile-card { min-width:0; }
+.profile-card[open] { background:white; border-color:#b8c4ce; }
+.profile-username { font-size:11px; line-height:1.6; }
+.profile-bio { display:block; -webkit-line-clamp:unset; margin-top:6px; line-height:1.6; overflow:visible; }
+.posts-timeline { margin-left:4px; }
+.source-title { font-size:13px; line-height:1.6; display:block; margin-top:4px; }
+.post-text { white-space:pre-wrap; line-height:1.75; }
+.timeline-content { margin-top:8px; }
+.inline { font-size:12px; margin-top:8px; }
+.stat-label { font-size:11px; color:#666; }
+.action-btn-group { flex-wrap:wrap; }
+.action-btn { justify-content:center; }
+.system-logs { padding:7px 14px; font-size:12px; }
+.log-content { height:62px; margin-top:6px; }
+@container(max-width:480px){ .scroll-container{padding:12px;gap:12px}.step-card{padding:12px}.profiles-list{grid-template-columns:1fr}.stats-grid,.info-card{padding:10px}.info-row{flex-wrap:wrap;gap:6px}.log-content{height:42px}.timeline-item{padding-left:0}.action-btn{padding:10px 12px} }
 </style>

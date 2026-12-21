@@ -1,99 +1,95 @@
 <template>
-  <Step4Report
-    :reportId="currentReportId"
-    :simulationId="simulationId"
-    :systemLogs="systemLogs"
-    @add-log="layout.addLog"
-    @update-status="updateStatus"
-  />
+  <div v-if="error" class="notice" role="alert">
+    <p>{{ error }}</p>
+    <button type="button" @click="load">重新读取</button>
+    <RouterLink to="/console">返回情报库</RouterLink>
+  </div>
+  <p v-else-if="!report" class="notice" role="status">正在读取报告…</p>
+  <Step5Interaction v-else-if="interaction && report.status === 'completed'"
+    :report="report" :simulation="sourceSimulation" :report-id="reportId" :simulation-id="report.simulation_id"
+    :graph-id="graphId" @add-log="layout.addLog" />
+  <Step4Report v-else :key="$route.query.replay" :report="report" :simulation="sourceSimulation" :graph-id="graphId" :retrying="retrying" @retry="retry" />
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch, watchEffect, inject } from 'vue'
-import { useRoute } from 'vue-router'
+import { inject, onMounted, onUnmounted, ref } from 'vue'
 import Step4Report from '../../components/console/Step4Report.vue'
-import { getProject, getSimulation, getReport } from '@/api'
+import { apiMode } from '@/api'
+import Step5Interaction from '../../components/console/Step5Interaction.vue'
+import { getReport, getSimulation, generateReport } from '@/api'
+import { usePolling } from '../../utils/usePolling'
 
-defineOptions({ name: 'ReportView' })
-
+const props = defineProps({ reportId: String, interaction: Boolean })
 const layout = inject('consoleLayout')
+const report = ref(null)
+const sourceSimulation = ref(null)
+const graphId = ref(null)
+const error = ref('')
+const retrying = ref(false)
+const { start, stop } = usePolling(load, 1600)
+let mounted = true
 
-const route = useRoute()
-
-const props = defineProps({
-  reportId: String
-})
-
-// Data State
-const currentReportId = ref(route.params.reportId)
-const simulationId = ref(null)
-const currentStatus = ref('processing')
-
-// Computed from layout
-const systemLogs = computed(() => layout.systemLogs.value)
-
-// --- Status sync to layout ---
-watchEffect(() => {
-  const cls = currentStatus.value
-  let text = '生成中'
-  if (currentStatus.value === 'error') text = '错误'
-  else if (currentStatus.value === 'completed') text = '已完成'
-  layout.setStatus(cls, text)
-})
-
-const updateStatus = (status) => {
-  currentStatus.value = status
-}
-
-// --- Data Logic ---
-const loadReportData = async () => {
+async function load() {
+  error.value = ''
   try {
-    layout.addLog(`加载报告数据: ${currentReportId.value}`)
-
-    const reportRes = await getReport(currentReportId.value)
-    if (reportRes.success && reportRes.data) {
-      const reportData = reportRes.data
-      simulationId.value = reportData.simulation_id
-
-      if (simulationId.value) {
-        const simRes = await getSimulation(simulationId.value)
-        if (simRes.success && simRes.data) {
-          const simData = simRes.data
-
-          if (simData.project_id) {
-            const projRes = await getProject(simData.project_id)
-            if (projRes.success && projRes.data) {
-              layout.addLog(`项目加载成功: ${projRes.data.project_id}`)
-
-              if (projRes.data.graph_id) {
-                await layout.loadGraph(projRes.data.graph_id)
-                layout.addLog('✓ 图谱数据加载成功')
-              }
-            }
-          }
-        }
-      }
+    const result = await getReport(props.reportId)
+    if (!mounted) return
+    if (!result.success) throw new Error(result.error || '报告读取失败')
+    const data = result.data
+    if (!graphId.value) {
+      const simulation = await getSimulation(data.simulation_id, apiMode === 'mock')
+      if (!mounted) return
+      if (!simulation.success) throw new Error(simulation.error || '推演读取失败')
+      sourceSimulation.value = simulation.data
+      graphId.value = simulation.data.graph_id
+      layout.loadGraph(graphId.value)
+    }
+    if (data.status === 'completed' && !data.outline?.sections?.length) {
+      throw new Error('该报告缺少章节正文')
+    }
+    report.value = data
+    layout.setFocus(data.payload?.citations)
+    if (data.status === 'completed') {
+      layout.setStatus('completed', props.interaction ? '就绪' : '已完成')
+      stop()
+    } else if (data.status === 'failed') {
+      layout.setStatus('error', '生成失败')
+      stop()
     } else {
-      layout.addLog(`获取报告信息失败: ${reportRes.error || '未知错误'}`)
+      layout.setStatus('processing', '生成中')
+      start()
     }
   } catch (err) {
-    layout.addLog(`加载异常: ${err.message}`)
+    error.value = err.message
+    layout.setStatus('error', '读取失败')
+    stop()
   }
 }
 
-watch(() => route.params.reportId, (newId) => {
-  if (newId && newId !== currentReportId.value) {
-    currentReportId.value = newId
-    loadReportData()
+async function retry() {
+  if (retrying.value) return
+  retrying.value = true
+  try {
+    const result = await generateReport({ simulation_id: report.value.simulation_id, force_regenerate: true })
+    if (!mounted) return
+    if (!result.success) error.value = result.error || '报告生成重试失败'
+    else await load()
+  } finally {
+    retrying.value = false
   }
-}, { immediate: true })
+}
 
 onMounted(() => {
-  layout.addLog('ReportView 初始化')
-  layout.setStepInfo(4, '报告生成')
-  layout.setCurrentPhase(4)
+  layout.setStepInfo(props.interaction ? 5 : 4, props.interaction ? '深度互动' : '推演报告')
+  layout.setCurrentPhase(props.interaction ? 5 : 4)
+  layout.setStatus('processing', '读取中')
   layout.viewMode.value = 'workbench'
-
-  loadReportData()
+  load()
 })
+onUnmounted(() => { mounted = false })
 </script>
+
+<style scoped>
+.notice { padding: 40px 20px; text-align: center; }
+.notice :is(a, button) { display: inline-block; margin: 14px; color: #205378; text-decoration: underline; }
+</style>

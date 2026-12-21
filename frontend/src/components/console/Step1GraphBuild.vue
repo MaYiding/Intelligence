@@ -1,248 +1,272 @@
 <template>
   <div class="workbench-panel">
-    <div class="scroll-container">
-      <!-- Step 01: 情报处理（事件抽取 → 事件合并 → 信息抽取 → 入库判定） -->
-      <div class="step-card" :class="{ 'active': currentPhase === 0, 'completed': currentPhase > 0 }">
+    <Teleport defer to="#process-inspector">
+      <TraceInspector v-if="inspecting" :stage="inspecting" :trace="trace" :review="review" :selected="selected"
+        :error="traceError" :can-graph="complete || !!graphData"
+        @jump="inspect" @graph="showGraph" @inspect="pauseForReading" @retry="loadDetails"
+        @expand="layout.viewMode.value = layout.viewMode.value === 'graph' ? 'split' : 'graph'" />
+    </Teleport>
+    <ReplayBar v-if="!isLive && !archive && trace" :clock="clock" :label="activeLabel" @restart="restart" />
+    <div class="scroll-container" ref="scroll">
+      <p v-if="error || actionError" class="run-error" role="alert">{{ error || actionError }}</p>
+      <p v-if="traceError" class="run-error" role="alert">{{ traceError }} <button @click="loadDetails">重试</button></p>
+      <div class="step-card" :class="{ active: !complete && phase < 1, completed: phase > 0 }">
         <div class="card-header">
-          <div class="step-info">
-            <span class="step-num">01</span>
-            <span class="step-title">情报处理</span>
-          </div>
-          <div class="step-status">
-            <span v-if="currentPhase > 0" class="badge success">已完成</span>
-            <span v-else-if="currentPhase === 0" class="badge processing">处理中</span>
-            <span v-else class="badge pending">等待</span>
-          </div>
+          <div class="step-info"><span class="step-num">01</span><span class="step-title">情报处理</span></div>
+          <span class="badge" :class="phase > 0 ? 'success' : 'processing'">{{ phase > 0 ? '已完成' : error ? '失败' : isLive ? '处理中' : '过程回放' }}</span>
         </div>
-        
-        <div class="card-content">
-          <p class="api-note">{{ isLive ? 'POST /api/v1/intel/projects' : 'POST /api/graph/ontology/generate' }}</p>
-          <p class="description">
-            把企业报道与上传材料按「一段一事件」切分，合并多源的重复报道，抽取实体、关系与时间，再结合情报需求做入库判定
-          </p>
-
-          <!-- Loading / Progress -->
-          <div v-if="currentPhase === 0 && ontologyProgress" class="progress-section">
-            <div class="spinner-sm"></div>
-            <span>{{ ontologyProgress.message || '正在处理...' }}</span>
-          </div>
-
-          <!-- 情报处理的四个子步：处理中实时更新，完成后保留各步结果 -->
-          <div v-if="intelStages.length" class="stage-list">
-            <div v-for="st in intelStages" :key="st.key" class="stage-row" :class="st.status">
+        <p class="description" v-if="totals">
+          {{ fmt(totals.companies) }} 家企业 · {{ fmt(totals.news) }} 篇企业新闻 · {{ fmt(totals.supplements) }} 份专题资料
+        </p>
+        <p class="description" v-else>{{ ontologyProgress?.message || '正在读取资料与处理记录…' }}</p>
+        <div class="stage-list">
+          <div v-for="(st,i) in stages" :key="st.key" class="stage-block" :class="{ selected: inspecting===st.key }">
+            <button class="stage-row" :class="stateOf(i)" :disabled="!trace" :aria-expanded="inspecting===st.key" @click="inspect(st.key)">
               <span class="stage-name">{{ st.name }}</span>
-              <span class="stage-detail">{{ st.status === 'running' ? (st.detail || '处理中') : (st.summary || '') }}</span>
-              <span class="stage-badge">{{ STAGE_BADGE[st.status] || st.status }}</span>
-              <div v-if="st.status === 'running' && typeof st.progress === 'number'" class="stage-bar">
-                <i :style="{ width: Math.min(100, Math.max(0, st.progress)) + '%' }"></i>
-              </div>
-            </div>
-          </div>
-
-          <!-- Detail Overlay -->
-          <div v-if="selectedOntologyItem" class="ontology-detail-overlay">
-            <div class="detail-header">
-               <div class="detail-title-group">
-                  <span class="detail-type-badge">{{ selectedOntologyItem.itemType === 'entity' ? 'ENTITY' : 'RELATION' }}</span>
-                  <span class="detail-name">{{ selectedOntologyItem.name }}</span>
-               </div>
-               <button class="close-btn" @click="selectedOntologyItem = null">×</button>
-            </div>
-            <div class="detail-body">
-               <div class="detail-desc">{{ selectedOntologyItem.description }}</div>
-               
-               <!-- Attributes -->
-               <div class="detail-section" v-if="selectedOntologyItem.attributes?.length">
-                  <span class="section-label">属性</span>
-                  <div class="attr-list">
-                     <div v-for="attr in selectedOntologyItem.attributes" :key="attr.name" class="attr-item">
-                        <span class="attr-name">{{ attr.name }}</span>
-                        <span class="attr-type">({{ attr.type }})</span>
-                        <span class="attr-desc">{{ attr.description }}</span>
-                     </div>
-                  </div>
-               </div>
-
-               <!-- Examples (Entity) -->
-               <div class="detail-section" v-if="selectedOntologyItem.examples?.length">
-                  <span class="section-label">示例</span>
-                  <div class="example-list">
-                     <span v-for="ex in selectedOntologyItem.examples" :key="ex" class="example-tag">{{ ex }}</span>
-                  </div>
-               </div>
-
-               <!-- Source/Target (Relation) -->
-               <div class="detail-section" v-if="selectedOntologyItem.source_targets?.length">
-                  <span class="section-label">连接</span>
-                  <div class="conn-list">
-                     <div v-for="(conn, idx) in selectedOntologyItem.source_targets" :key="idx" class="conn-item">
-                        <span class="conn-node">{{ conn.source }}</span>
-                        <span class="conn-arrow">→</span>
-                        <span class="conn-node">{{ conn.target }}</span>
-                     </div>
-                  </div>
-               </div>
-            </div>
-          </div>
-
-          <!-- Generated Entity Tags -->
-          <div v-if="projectData?.ontology?.entity_types" class="tags-container" :class="{ 'dimmed': selectedOntologyItem }">
-            <span class="tag-label">生成的实体类型</span>
-            <div class="tags-list">
-              <span 
-                v-for="entity in projectData.ontology.entity_types" 
-                :key="entity.name" 
-                class="entity-tag clickable"
-                @click="selectOntologyItem(entity, 'entity')"
-              >
-                {{ entity.name }}
-              </span>
-            </div>
-          </div>
-
-          <!-- Generated Relation Tags -->
-          <div v-if="projectData?.ontology?.edge_types" class="tags-container" :class="{ 'dimmed': selectedOntologyItem }">
-            <span class="tag-label">生成的关系类型</span>
-            <div class="tags-list">
-              <span 
-                v-for="rel in projectData.ontology.edge_types" 
-                :key="rel.name" 
-                class="entity-tag clickable"
-                @click="selectOntologyItem(rel, 'relation')"
-              >
-                {{ rel.name }}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Step 02: 情报网络图 -->
-      <div class="step-card" :class="{ 'active': currentPhase === 1, 'completed': currentPhase > 1 }">
-        <div class="card-header">
-          <div class="step-info">
-            <span class="step-num">02</span>
-            <span class="step-title">情报网络图</span>
-          </div>
-          <div class="step-status">
-            <span v-if="currentPhase > 1" class="badge success">已完成</span>
-            <span v-else-if="currentPhase === 1" class="badge processing">{{ buildProgress?.progress || 0 }}%</span>
-            <span v-else class="badge pending">等待</span>
-          </div>
-        </div>
-
-        <div class="card-content">
-          <p class="api-note">{{ isLive ? 'POST /api/v1/intel/projects/{id}/graph/build' : 'POST /api/graph/build' }}</p>
-          <p class="description">
-            以「实体—关系—事件—时间—来源」组织入库的情报，支持多跳查询与增量扩展；后续新增材料只补算增量
-          </p>
-          
-          <!-- Stats Cards -->
-          <div class="stats-grid">
-            <div class="stat-card">
-              <span class="stat-value">{{ graphStats.nodes }}</span>
-              <span class="stat-label">实体节点</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-value">{{ graphStats.edges }}</span>
-              <span class="stat-label">关系边</span>
-            </div>
-            <div class="stat-card">
-              <span class="stat-value">{{ graphStats.third }}</span>
-              <span class="stat-label">{{ graphStats.thirdLabel }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Step 03: Complete -->
-      <div class="step-card" :class="{ 'active': currentPhase === 2, 'completed': currentPhase >= 2 }">
-        <div class="card-header">
-          <div class="step-info">
-            <span class="step-num">03</span>
-            <span class="step-title">构建完成</span>
-          </div>
-          <div class="step-status">
-            <span v-if="currentPhase >= 2" class="badge accent">处理中</span>
-          </div>
-        </div>
-        
-        <div class="card-content">
-          <p class="api-note">POST /api/v1/simulation/create</p>
-          <p class="description">情报入库已完成，请进入下一步进行模拟环境搭建</p>
-
-          <!-- 双按钮布局：已有 simulation 时显示 -->
-          <div v-if="existing模拟Id && currentPhase >= 2" class="action-btn-group">
-            <button
-              class="action-btn primary"
-              @click="goToExisting模拟"
-            >
-              进入已有环境搭建 ➝
+              <span class="stage-detail">{{ st.summary }}</span>
+              <span class="stage-badge">{{ badge(i) }}</span>
+              <span v-if="stateOf(i)==='running'" class="stage-bar"><i :style="{ width: progressOf(i) + '%' }"></i></span>
             </button>
-            <button
-              class="action-btn-mini"
-              :disabled="creating模拟"
-              @click="handleEnterEnvSetup"
-            >
-              <span v-if="creating模拟" class="spinner-xs"></span>
-              <span v-else class="icon">↻</span>
-              {{ creating模拟 ? '创建中' : '重建环境' }}
-            </button>
+            <div v-if="inspecting === st.key" class="stage-explanation">
+              <strong>{{ st.method }}</strong><p>{{ st.description }}</p>
+              <button v-if="!isLive && !archive && !complete && trace" class="inline" @click="nextStage(i)">进入下一阶段 →</button>
+            </div>
           </div>
-
-          <!-- 原有按钮：无 simulation 时显示 -->
-          <button
-            v-else
-            class="action-btn"
-            :disabled="currentPhase < 2 || creating模拟"
-            @click="handleEnterEnvSetup"
-          >
-            <span v-if="creating模拟" class="spinner-sm"></span>
-            {{ creating模拟 ? '创建中...' : '进入环境搭建 ➝' }}
+        </div>
+        <p v-if="trace" class="hint">点击任一阶段查看原文与处理结果。{{ !isLive && !complete ? '查阅明细时自动暂停。' : '' }}</p>
+        <details v-if="archiveAssessment" class="archive-review" :open="inspecting === 'review'">
+          <summary>历史事件提及复审 · {{ fmt(archiveAssessment.expected.valid) }} 条历史有效</summary>
+          <p>共复审 {{ fmt(archiveAssessment.reviewed) }} 条，其中 {{ fmt(archiveAssessment.expected.invalid) }} 条原已作废。历史提及独立复审，不计入本轮事件数。</p>
+          <p>历史有效提及中，有 {{ fmt(supportedLegacy) }} 条得到原文支持<span v-if="linkedLegacy != null">，其中 {{ fmt(linkedLegacy) }} 条在图中定位到同一引文</span>。</p>
+          <p>待复核 {{ fmt(legacyCount('review')) }} 条 · 未获支持 {{ fmt(legacyCount('unsupported')) }} 条 · 缺少定位 {{ fmt(legacyCount('missing_anchor')) }} 条</p>
+          <button v-if="projectData.archive_review.linkage" class="inline" @click="inspect('review')">查看逐条复审结果 →</button>
+        </details>
+        <details class="usage" v-if="usageRows.length">
+          <summary>{{ isLive ? '上次入库用量' : '历史处理用量 · 本次离线回放零调用' }}</summary>
+          <p class="hint">{{ isLive ? '统计本项目最近一次入库任务。' : '统计本库历次入库、补抽和修复任务，包含重试。' }}</p>
+          <div v-for="row in usageRows" :key="row.stage">
+            <strong>{{ stageNames[row.stage] || '' }}</strong>
+            <span>{{ fmt(row.new_requests) }} 次请求 · {{ fmt(row.cached_requests) }} 次缓存命中{{ row.cost_usd ? ' · $' + row.cost_usd.toFixed(4) : '' }}</span>
+          </div>
+        </details>
+        <details v-if="canRunAgain" class="usage">
+          <summary>追加资料或重放入库</summary>
+          <form class="replay-form" @submit.prevent="submitRun">
+            <input type="file" multiple aria-label="追加资料" accept=".pdf,.txt,.md,.markdown,.docx,.html,.htm,.json" :disabled="submitting" @change="onFilesChanged">
+            <p v-if="fileError" class="run-error" role="alert">{{ fileError }}</p>
+            <button type="submit" class="action-btn" :disabled="submitting || !!fileError">{{ submitting ? '正在提交…' : files.length ? '处理新增资料' : projectData.status==='failed' ? '继续处理' : '重放本项目' }}</button>
+          </form>
+        </details>
+      </div>
+      <div class="step-card" :class="{ active: phase === 1, completed: complete }" ref="graphCard">
+        <div class="card-header">
+          <div class="step-info"><span class="step-num">02</span><span class="step-title">情报网络图</span></div>
+          <span class="badge" :class="complete ? 'success' : phase===1 ? 'processing' : 'pending'">{{ complete ? '已完成' : phase===1 ? graphPercent + '%' : '等待' }}</span>
+        </div>
+        <p class="description">将通过判定的事件连接到企业、人物、实体与来源资料。选择节点查看原文，沿相邻关系继续查询。</p>
+        <div v-if="phase >= 1" class="stats-grid">
+          <div v-for="[value,label] in graphStats" :key="label" class="stat-card"><span class="stat-value">{{ fmt(value) }}</span><span class="stat-label">{{ label }}</span></div>
+        </div>
+        <div v-if="phase >= 1 && graphData" class="tags-list graph-tags">
+          <span class="entity-tag" v-for="(count,name) in graphData.node_types" :key="name">{{ name }} {{ fmt(count) }}</span>
+        </div>
+        <button v-if="graphData && (complete || phase === 1)" class="inline" @click="showGraph()">浏览完整图谱 →</button>
+      </div>
+      <div class="step-card" :class="{ completed: complete }" ref="finishCard">
+        <div class="card-header">
+          <div class="step-info"><span class="step-num">03</span><span class="step-title">构建完成</span></div>
+          <span v-if="complete" class="badge success">已完成</span>
+        </div>
+        <p class="description">{{ complete ? '图谱覆盖全库。下一步将围绕企业 AI 投入与业务价值，从中选取相关原文、安排角色和推演轮次。' : '等待情报网络构建完成。' }}</p>
+        <p v-if="complete && !generationReady" class="description">当前生成服务不可用，仍可查看已有推演。</p>
+        <div class="action-btn-group">
+          <button v-if="existingSimulationId && complete" class="action-btn" @click="goToExistingSimulation">{{ isLive ? '查看上轮推演' : '继续上次演示' }}</button>
+          <button :class="existingSimulationId && complete ? 'action-btn-mini' : 'action-btn'"
+            :disabled="!complete || creatingSimulation || !generationReady" @click="handleEnterEnvSetup">
+            {{ creatingSimulation ? '创建中…' : existingSimulationId && complete ? (isLive ? '开始新推演' : '重新搭建环境') : '进入环境搭建 →' }}
           </button>
         </div>
       </div>
     </div>
-
-    <!-- Bottom Info / Logs -->
-    <div class="system-logs">
-      <div class="log-header">
-        <span class="log-title">系统面板</span>
-        <span class="log-id">{{ projectData?.project_id || 'NO_PROJECT' }}</span>
-      </div>
+    <details class="system-logs" open>
+      <summary>{{ isLive ? '处理日志' : '回放日志' }}</summary>
       <div class="log-content" ref="logContent">
-        <div class="log-line" v-for="(log, idx) in systemLogs" :key="idx">
-          <span class="log-time">{{ log.time }}</span>
-          <span class="log-msg">{{ log.msg }}</span>
-        </div>
+        <div class="log-line" v-for="(log, idx) in systemLogs" :key="idx"><span class="log-time">{{ log.time }}</span><span class="log-msg">{{ log.msg }}</span></div>
       </div>
-    </div>
+    </details>
   </div>
 </template>
 
 <script setup>
-import { computed, ref, watch, nextTick } from 'vue'
-import { useRouter } from 'vue-router'
-import { apiMode, createSimulation } from '@/api'
+import { computed, inject, nextTick, onUnmounted, ref, shallowRef, watch, watchEffect } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { apiMode, createSimulation, getProcessingTrace, getArchiveReview } from '@/api'
+import TraceInspector from './TraceInspector.vue'
+import ReplayBar from './ReplayBar.vue'
+import { useReplay } from '../../utils/replay'
 
 const router = useRouter()
+const layout = inject('consoleLayout')
 const isLive = apiMode === 'live'
-
+const archive = !isLive && useRoute().query.view === 'graph'
 const props = defineProps({
-  currentPhase: { type: Number, default: 0 },
-  projectData: Object,
-  ontologyProgress: Object,
-  buildProgress: Object,
-  graphData: Object,
-  systemLogs: { type: Array, default: () => [] },
-  existingSimulationId: { type: String, default: null }  // 已存在的 simulation ID
+  currentPhase: Number, projectData: Object, ontologyProgress: Object, buildProgress: Object, graphData: Object,
+  error: String, submitting: Boolean, systemLogs: { type: Array, default: () => [] }, existingSimulationId: String,
 })
+const emit = defineEmits(['run-again'])
+const logContent = ref(null), scroll = ref(null), graphCard = ref(null), finishCard = ref(null)
+const creatingSimulation = ref(false), files = ref([]), fileError = ref(''), actionError = ref('')
+const trace = shallowRef(null), review = shallowRef(null), traceError = ref('')
+const inspecting = ref(!isLive && !archive ? 'ingest' : ''), selected = ref('')
+const totals = computed(() => trace.value?.totals || props.projectData?.totals)
+const fmt = n => n == null ? '…' : n.toLocaleString('zh-CN')
+const usageRows = computed(() => props.projectData?.processing_usage || props.projectData?.intel?.usage?.by_stage || [])
+const stageNames = { segment:'事件抽取', merge:'事件合并', extract:'信息抽取', gate:'入库判定' }
+const steps = ['ingest','segment','merge','extract','gate','review','graph']
+const names = ['资料登记','事件抽取','事件合并','信息抽取','知识入库判定','历史提及复审','情报网络图']
+const stages = computed(() => {
+  const t = totals.value || {}
+  const rows = [
+    [fmt(t.documents) + ' 篇资料', '语料登记', '保留原始标题、日期、来源和正文，按企业或专题资料查找。'],
+    [fmt(t.segments) + ' 个事件片段', '边界判断', '逐句判断边界，把多事件长文拆成可独立核查的片段。'],
+    [fmt(t.groups) + ' 个候选事件', '事件合并', '比较多篇报道是否指向同一事件。共有 ' + fmt(t.multi_source) + ' 组跨资料事件。'],
+    [fmt(t.facts) + ' 份结构化记录', '信息抽取', '查看识别出的企业、人物、时间、指标和候选关系，并回到原文核对。'],
+    [fmt(t.admitted) + ' 个入图事件', '入库判定', '按关注度、影响度、证据强度、新颖性和可行动性加权。保留 ' + fmt(t.evidence) + ' 条原文证据。'],
+  ]
+  return rows.map(([summary,method,description],i) => {
+    const live = (props.ontologyProgress?.stages || props.projectData?.intel?.stages || []).find(st => st.key === steps[i])
+    return { key:steps[i], name:names[i], summary:totals.value ? summary : live?.summary || live?.detail || '', method, description, live }
+  })
+})
+const segmentDuration = 6500
+const clock = useReplay('process', steps.length * segmentDuration, !isLive && !archive)
+const position = computed(() => Math.floor(clock.elapsed.value / segmentDuration))
+const complete = computed(() => isLive ? props.currentPhase >= 2 : clock.done.value && Boolean(props.graphData))
+const activeLabel = computed(() => complete.value ? '情报入库' : names[position.value] || '正在读取图谱')
+const phase = computed(() => isLive ? props.currentPhase : complete.value ? 2 : position.value >= 6 ? 1 : 0)
+const graphPercent = computed(() => isLive ? (props.buildProgress?.progress || 0) : progressOf(6))
+const graphStats = computed(() => [
+  [props.graphData?.node_count ?? totals.value?.nodes,'图谱节点'],[props.graphData?.edge_count ?? totals.value?.edges,'关系边'],
+  [props.graphData?.event_count ?? totals.value?.admitted,'入图事件'],
+])
+function stateOf(i) {
+  if (isLive) return props.currentPhase >= 1 ? 'completed' : stages.value[i].live?.status || 'pending'
+  return i < position.value ? 'completed' : i === position.value ? 'running' : 'pending'
+}
+function progressOf(i) {
+  if (isLive) return Math.round(stages.value[i]?.live?.progress || 0)
+  return Math.max(0,Math.min(100,Math.floor((clock.elapsed.value / segmentDuration - i) * 100)))
+}
+function badge(i) {
+  return ({ completed:'完成', running:progressOf(i)+'%', failed:'失败', pending:'等待', skipped:'跳过' })[stateOf(i)] || '等待'
+}
+let mounted = true
+let sequence = 0
+async function loadDetails() {
+  const id = props.projectData?.project_id
+  const graphId = props.projectData?.graph_id
+  if (!id || !graphId) return
+  const request = ++sequence
+  traceError.value = ''
+  const result = await getProcessingTrace(id)
+  if (!mounted || sequence !== request) return
+  if (!result.success || result.data.graph_id !== graphId) { traceError.value = result.error || '处理记录与图谱不匹配'; return }
+  trace.value = result.data
+  const sample = props.projectData.sample_id || Object.values(trace.value.segments).find(x => x.admitted && x.facts?.relations.length && x.leader !== x.id && x.text.includes('AI'))?.id
+  selected.value = sample || trace.value.docs.find(d => d.ids.length)?.ids[0]
+  if (!isLive && !archive) { follow(); clock.play() }
+  if (props.projectData.archive_review?.linkage) {
+    const history = await getArchiveReview(id)
+    if (!mounted || sequence !== request) return
+    if (history.success) review.value = history.data
+    else traceError.value = history.error
+  }
+}
+watch(() => props.projectData?.graph_id, id => {
+  trace.value = review.value = null
+  if (id) loadDetails()
+  else if (isLive) inspecting.value = ''
+}, { immediate:true })
+function pauseForReading() {
+  if (!isLive && !archive && !clock.done.value && !clock.paused.value) clock.toggle()
+}
+function inspect(stage, id) {
+  pauseForReading()
+  if (!isLive && !clock.done.value && steps.indexOf(stage) !== position.value) {
+    clock.seek(steps.indexOf(stage) * segmentDuration)
+  }
+  if (id) selected.value = id
+  inspecting.value = stage
+  if (layout.viewMode.value === 'workbench') layout.viewMode.value = 'split'
+  if (matchMedia('(max-width: 720px)').matches) layout.viewMode.value = 'graph'
+}
+function showGraph(ids = []) {
+  pauseForReading()
+  inspecting.value = ''
+  layout.setFocus(ids)
+  if (matchMedia('(max-width: 720px)').matches) layout.viewMode.value = 'graph'
+  else if (layout.viewMode.value === 'workbench') layout.viewMode.value = 'split'
+}
+function nextStage(i) {
+  clock.seek((i + 1) * segmentDuration)
+  if (clock.paused.value) clock.toggle()
+}
+function restart() {
+  layout.setFocus([])
+  selected.value = props.projectData.sample_id
+  const same = position.value === 0
+  clock.restart()
+  if (same) follow()
+  if (scroll.value) scroll.value.scrollTop = 0
+}
+function follow() {
+  if (isLive || archive || !trace.value) return
+  const i = position.value
+  inspecting.value = i < 6 ? steps[i] : ''
+  layout.setFocus([])
+  const detail = stages.value[i]?.summary
+  layout.addLog(i >= steps.length ? '全量图谱回放完成，可以进入环境搭建' :
+    '回放 · ' + names[i] + (detail ? '　' + detail : ''))
+  nextTick(() => {
+    if (!scroll.value) return
+    const active = i >= steps.length ? finishCard.value : i === 6 ? graphCard.value :
+      i === 5 ? scroll.value.querySelector('.archive-review') : scroll.value.querySelector('.stage-block.selected')
+    active?.scrollIntoView({ block:'nearest', behavior:'smooth' })
+  })
+}
+watch(position, follow)
+watchEffect(() => {
+  layout.showTrace.value = Boolean(inspecting.value)
+  if (!isLive) {
+    layout.setCurrentPhase(phase.value)
+    layout.graphProgress.value = phase.value === 1 ? Math.max(5, Math.ceil(graphPercent.value / 10) * 10) : 100
+    layout.setStatus(traceError.value ? 'error' : complete.value ? 'completed' : 'processing',
+      traceError.value ? '读取失败' : complete.value ? '就绪' : clock.paused.value ? '已暂停' : activeLabel.value)
+  }
+})
+onUnmounted(() => { mounted = false; layout.showTrace.value = false; layout.graphProgress.value = 100 })
+const archiveAssessment = computed(() => props.projectData?.archive_review?.assessment)
+const legacyCount = verdict => (archiveAssessment.value?.by_result || [])
+  .filter(row => row.historical_status === 'valid' && row.verdict === verdict)
+  .reduce((count, row) => count + row.count, 0)
+const supportedLegacy = computed(() => legacyCount('support'))
+const linkedLegacy = computed(() => props.projectData?.archive_review?.linkage?.by_linkage
+  .filter(row => row.historical_status === 'valid' && row.verdict === 'support' && row.linkage === 'same_quotation')
+  .reduce((total, row) => total + row.count, 0) ?? null)
+const generationReady = computed(() => !isLive || props.projectData?.generation_ready)
+const canRunAgain = computed(() => isLive && ['failed', 'graph_completed'].includes(props.projectData?.status))
 
-defineEmits(['next-step'])
+function onFilesChanged(event) {
+  files.value = Array.from(event.target.files)
+  fileError.value = files.value.length > 10 ? '一次最多追加 10 份文件' :
+    files.value.some(file => file.size > 50 * 1024 * 1024) ? '单份材料最多 50 MB' : ''
+}
 
-const selectedOntologyItem = ref(null)
-const logContent = ref(null)
-const creatingSimulation = ref(false)
+function submitRun(event) {
+  emit('run-again', files.value)
+  event.target.reset()
+  files.value = []
+}
 
 // 进入已有的环境搭建
 const goToExistingSimulation = () => {
@@ -255,6 +279,7 @@ const goToExistingSimulation = () => {
 }
 
 // 进入环境搭建 - 创建 simulation 并跳转
+let requestId
 const handleEnterEnvSetup = async () => {
   if (!props.projectData?.project_id || !props.projectData?.graph_id) {
     console.error('缺少项目或图谱信息')
@@ -266,12 +291,14 @@ const handleEnterEnvSetup = async () => {
   try {
     const res = await createSimulation({
       project_id: props.projectData.project_id,
+      ...(isLive && { request_id: requestId ||= globalThis.crypto.randomUUID() }),
       graph_id: props.projectData.graph_id,
       enable_twitter: true,
       enable_reddit: true
     })
     
     if (res.success && res.data?.simulation_id) {
+      requestId = undefined
       // 跳转到 simulation 页面
       router.push({
         name: 'Simulation',
@@ -279,54 +306,14 @@ const handleEnterEnvSetup = async () => {
       })
     } else {
       console.error('创建模拟失败:', res.error)
-      alert('创建模拟失败: ' + (res.error || '未知错误'))
+      actionError.value = res.error || '创建模拟失败'
     }
   } catch (err) {
     console.error('创建模拟异常:', err)
-    alert('创建模拟异常: ' + err.message)
+    actionError.value = err.message
   } finally {
     creatingSimulation.value = false
   }
-}
-
-const selectOntologyItem = (item, type) => {
-  selectedOntologyItem.value = { ...item, itemType: type }
-}
-
-// 情报处理子步的状态文案；key 与后端 stage.key 一致
-const STAGE_BADGE = {
-  pending: '等待',
-  running: '处理中',
-  completed: '完成',
-  skipped: '跳过',
-  failed: '失败',
-}
-
-// 处理中取实时状态，处理后取项目里保存的最终结果
-const intelStages = computed(() => {
-  return props.ontologyProgress?.stages || props.projectData?.intel?.stages || []
-})
-
-const graphStats = computed(() => {
-  const nodes = props.graphData?.node_count || props.graphData?.nodes?.length || 0
-  const edges = props.graphData?.edge_count || props.graphData?.edges?.length || 0
-  const explicitEvents = props.graphData?.event_count ?? props.projectData?.intel?.event_count
-  const labeledEvents = (props.graphData?.nodes || []).filter(n => (n.labels || []).includes('Event')).length
-  const events = explicitEvents ?? labeledEvents
-  // 情报网络有事件这一格；MiroFish 原演示图谱没有事件概念，第三格显示实体类型数
-  const hasEvents = events > 0
-  return {
-    nodes,
-    edges,
-    third: hasEvents ? events : (props.projectData?.ontology?.entity_types?.length || 0),
-    thirdLabel: hasEvents ? '事件' : '实体类型',
-  }
-})
-
-const formatDate = (dateStr) => {
-  if (!dateStr) return '--:--:--'
-  const d = new Date(dateStr)
-  return d.toLocaleTimeString('en-US', { hour12: false }) + '.' + d.getMilliseconds()
 }
 
 // Auto-scroll logs
@@ -340,6 +327,15 @@ watch(() => props.systemLogs.length, () => {
 </script>
 
 <style scoped>
+.run-error { color: #a92626; margin: 0; overflow-wrap: anywhere; }
+.run-summary { margin: 12px 0; font-size: 13px; color: #535353; }
+.model-usage { margin: 0 0 12px; padding-left: 18px; font-size: 12px; line-height: 1.55; color: #535353; }
+.archive-review { margin-top: 14px; border-top: 1px solid #e8e8e8; padding-top: 10px; }
+.archive-review h3 { margin: 0 0 6px; font-size: 14px; }
+.archive-review p { margin: 4px 0; color: #535353; font-size: 13px; }
+.replay-form { display: grid; gap: 8px; margin-top: 12px; }
+.replay-form label { display: grid; gap: 6px; font-size: 13px; min-width: 0; }
+.replay-form input { width: 100%; }
 .workbench-panel {
   height: 100%;
   background-color: #FAFAFA;
@@ -431,25 +427,6 @@ watch(() => props.systemLogs.length, () => {
   margin-bottom: 16px;
 }
 
-/* Step 01 Tags */
-.tags-container {
-  margin-top: 12px;
-  transition: opacity 0.3s;
-}
-
-.tags-container.dimmed {
-    opacity: 0.3;
-    pointer-events: none;
-}
-
-.tag-label {
-  display: block;
-  font-size: 10px;
-  color: #AAA;
-  margin-bottom: 8px;
-  font-weight: 600;
-}
-
 .tags-list {
   display: flex;
   flex-wrap: wrap;
@@ -476,168 +453,6 @@ watch(() => props.systemLogs.length, () => {
     border-color: #CCC;
 }
 
-/* Ontology Detail Overlay */
-.ontology-detail-overlay {
-    position: absolute;
-    top: 60px; /* Below header roughly */
-    left: 20px;
-    right: 20px;
-    bottom: 20px;
-    background: rgba(255, 255, 255, 0.98);
-    backdrop-filter: blur(4px);
-    z-index: 10;
-    border: 1px solid #EAEAEA;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.05);
-    border-radius: 6px;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    animation: fadeIn 0.2s ease-out;
-}
-
-@keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
-
-.detail-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 12px 16px;
-    border-bottom: 1px solid #EAEAEA;
-    background: #FAFAFA;
-}
-
-.detail-title-group {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.detail-type-badge {
-    font-size: 9px;
-    font-weight: 700;
-    color: #FFF;
-    background: #000;
-    padding: 2px 6px;
-    border-radius: 2px;
-    text-transform: uppercase;
-}
-
-.detail-name {
-    font-size: 14px;
-    font-weight: 700;
-    font-family: 'JetBrains Mono', monospace;
-}
-
-.close-btn {
-    background: none;
-    border: none;
-    font-size: 18px;
-    color: #999;
-    cursor: pointer;
-    line-height: 1;
-}
-
-.close-btn:hover {
-    color: #333;
-}
-
-.detail-body {
-    flex: 1;
-    overflow-y: auto;
-    padding: 16px;
-}
-
-.detail-desc {
-    font-size: 12px;
-    color: #444;
-    line-height: 1.5;
-    margin-bottom: 16px;
-    padding-bottom: 12px;
-    border-bottom: 1px dashed #EAEAEA;
-}
-
-.detail-section {
-    margin-bottom: 16px;
-}
-
-.section-label {
-    display: block;
-    font-size: 10px;
-    font-weight: 600;
-    color: #AAA;
-    margin-bottom: 8px;
-}
-
-.attr-list, .conn-list {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.attr-item {
-    font-size: 11px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    align-items: baseline;
-    padding: 4px;
-    background: #F9F9F9;
-    border-radius: 4px;
-}
-
-.attr-name {
-    font-family: 'JetBrains Mono', monospace;
-    font-weight: 600;
-    color: #000;
-}
-
-.attr-type {
-    color: #999;
-    font-size: 10px;
-}
-
-.attr-desc {
-    color: #555;
-    flex: 1;
-    min-width: 150px;
-}
-
-.example-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-}
-
-.example-tag {
-    font-size: 11px;
-    background: #FFF;
-    border: 1px solid #E0E0E0;
-    padding: 3px 8px;
-    border-radius: 12px;
-    color: #555;
-}
-
-.conn-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 11px;
-    padding: 6px;
-    background: #F5F5F5;
-    border-radius: 4px;
-    font-family: 'JetBrains Mono', monospace;
-}
-
-.conn-node {
-    font-weight: 600;
-    color: #333;
-}
-
-.conn-arrow {
-    color: #BBB;
-}
-
-/* Step 01 情报处理子步 */
 .stage-list {
   display: flex;
   flex-direction: column;
@@ -900,4 +715,38 @@ watch(() => props.systemLogs.length, () => {
   color: #CCC;
   word-break: break-all;
 }
+.system-logs { padding: 7px 14px; font-size: 12px; }
+.system-logs summary { cursor: pointer; }
+.workbench-panel { container-type: inline-size; }
+@container (max-width: 480px) {
+  .scroll-container { padding: 12px; }
+  .step-card { padding: 12px; }
+  .stage-row { flex-wrap: wrap; }
+  .action-btn-group { flex-wrap: wrap; }
+  .stat-value { font-size: 16px; }
+  .stats-grid { gap: 6px; }
+  .stat-card { padding: 8px 4px; min-width: 0; }
+}
+
+.stage-block { padding:0 8px; border:1px solid transparent; }
+.stage-block.selected { background:#fff9f6; border-color:#ffddd0; border-radius:4px; }
+.stage-row { width:100%; background:none; min-height:36px; text-align:left; border:none; padding:9px 0; cursor:pointer; }
+.stage-row:hover:not(:disabled) .stage-name { color:#d54011; }
+.stage-row:disabled { cursor:default; }
+.stage-detail { text-align:right; }
+.stage-explanation,.hint,.usage { font-size:12px; color:#666; line-height:1.65; }
+.stage-explanation { padding:8px 0 12px; }
+.stage-explanation strong { color:#333; font:600 11px monospace; }
+.stage-explanation p { margin:5px 0; }
+.hint { margin:10px 0 0; }
+.inline { color:#333; text-decoration:underline; text-underline-offset:3px; font-size:12px; cursor:pointer; margin-top:10px; }
+.archive-review, .usage { border-top:1px solid #eee; margin-top:12px; padding:10px 0 0; }
+.archive-review summary, .usage summary { cursor:pointer; font-weight:600; color:#555; font-size:12px; }
+.archive-review p { line-height:1.7; }
+.usage > div { display:flex; align-items:center; gap:5px 16px; justify-content:space-between; margin-top:6px; flex-wrap:wrap; }
+.graph-tags { margin-top:12px; }
+.stat-label { font-size:11px; color:#666; }
+.log-content { margin-top:6px; height:62px; }
+.system-logs { flex-shrink:0; }
+@container (max-width:440px){.stage-detail{font-size:11px;white-space:normal}.stage-row{gap:5px}.log-content{height:42px}.stage-block{padding:0 4px}.stage-list{gap:2px}.log-time{min-width:68px}.step-info{gap:7px}}
 </style>
