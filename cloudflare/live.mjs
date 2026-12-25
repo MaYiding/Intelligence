@@ -1,7 +1,8 @@
 // No public origin hostname. Only the private, authenticated gateway is bound to this Worker.
 const challenge = { 'WWW-Authenticate': 'Basic realm="Intelligence", charset="UTF-8"' }
 const privateHeaders = {
-  'Cache-Control': 'private, no-store',
+  'Cache-Control': 'private, no-store, no-transform',
+  'Content-Security-Policy': "script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'",
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',

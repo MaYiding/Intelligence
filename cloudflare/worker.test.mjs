@@ -36,6 +36,8 @@ test('Canonical HTTPS, deep links, same-origin posts and private API routing', a
   const headers = {authorization:auth}
   const home = await live.fetch(req('/console/process/abc', {headers}), env)
   assert.equal(await home.text(), '/')
+  assert.match(home.headers.get('content-security-policy'), /script-src 'self'; connect-src 'self'/)
+  assert.match(home.headers.get('cache-control'), /no-transform/)
   assert.equal(new URL(env.calls.at(-1).url).pathname, '/__access')
   const cross = await live.fetch(req('/api/v1/report/chat', {method:'POST',headers:{...headers,origin:'https://example.org'}}), env)
   assert.equal(cross.status,403)

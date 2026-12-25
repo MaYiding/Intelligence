@@ -24,7 +24,7 @@ bash cloudflare/build.sh live
 npx --yes wrangler@4.176.0 deploy --config cloudflare/demo.jsonc
 ```
 
-为演示 Worker 绑定独立的自定义域名。访问 `/console/report/demo_company_ai_report` 应能直接看到报告，访问 `/api/v1/health` 应得到 404。不要为演示站连接 API 或提供模型密钥。
+为演示 Worker 绑定独立的自定义域名。访问 `/console/report/demo_company_ai_report` 应能直接看到报告，访问 `/api/v1/health` 应得到 404。不要为演示站连接 API 或提供模型密钥。两站均限制脚本与数据请求的来源为当前站点，不依赖第三方统计脚本。
 
 ## 3. 真实工作台
 

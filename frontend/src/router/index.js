@@ -30,6 +30,14 @@ const routes = [
   { path: '/:pathMatch(.*)*', redirect: '/console' },
 ]
 
+// Restore the static host's 404 redirect before the router reads the URL.
+if (window.location.search.startsWith('?/')) {
+  const { search, pathname, hash } = window.location
+  const route = search.slice(1).split('&').map(part => part.replace(/~and~/g, '&')).join('?')
+  const path = pathname.replace(/\/$/, '') + route + hash
+  window.history.replaceState(null, '', window.location.origin + path)
+}
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes

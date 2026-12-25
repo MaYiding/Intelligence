@@ -26,6 +26,11 @@ cat > "$target/_headers" <<'HEADERS'
   X-Content-Type-Options: nosniff
   Referrer-Policy: same-origin
   X-Frame-Options: DENY
+  Content-Security-Policy: script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 HEADERS

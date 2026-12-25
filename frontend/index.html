@@ -8,19 +8,6 @@
     <meta property="og:description" content="以真实情报为输入的社会模拟与预测" />
     <meta property="og:type" content="website" />
     <title>情报推演</title>
-    <!-- 静态托管的 SPA 回退：把 404.html 的 ?/path 形式还原成真实路径（仅演示站用得上） -->
-    <script>
-      (function(l) {
-        if (l.search[1] === '/') {
-          var decoded = l.search.slice(1).split('&').map(function(s) {
-            return s.replace(/~and~/g, '&')
-          }).join('?');
-          window.history.replaceState(null, null,
-            l.pathname.slice(0, -1) + decoded + l.hash
-          );
-        }
-      }(window.location))
-    </script>
   </head>
   <body>
     <div id="app"></div>
