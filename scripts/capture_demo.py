@@ -12,7 +12,7 @@ from mirofish_intel.participants import BLOCKED_COPY
 from mirofish_intel.simulate import complete_sentence, numbers_supported, opening, validate_claims, validate_business_terms
 
 ROOT = Path(__file__).resolve().parents[1]
-STATE = ROOT / 'data/state/full-20261220'
+STATE = ROOT / 'data/state'
 
 
 def local(path):

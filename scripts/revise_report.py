@@ -1,8 +1,10 @@
-"""Validate an editorial revision against the original graph and publish it atomically.
+"""Validate an editorial revision of a live report against its original graph.
 
 Input is a project-local JSON object with report_id, version and sections. The
 original model run, search logs and evidence order are retained. This command
 does not initialise a service, submit generation jobs or modify graph records.
+The offline long-form edition has its own outline and retrieval trace. Validate
+that snapshot with check_demo_report.py, independently of this live schema.
 """
 from __future__ import annotations
 

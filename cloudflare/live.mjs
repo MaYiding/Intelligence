@@ -1,5 +1,4 @@
 // No public origin hostname. Only the private, authenticated gateway is bound to this Worker.
-const canonical = 'intelligence.oracleproto.com'
 const challenge = { 'WWW-Authenticate': 'Basic realm="Intelligence", charset="UTF-8"' }
 const privateHeaders = {
   'Cache-Control': 'private, no-store',
@@ -16,11 +15,15 @@ function fail(status, error, api, headers = {}) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
+    // Only the custom domains assigned to this Worker are routed here.
+    // An optional explicit host narrows that set when sharing a zone.
+    const canonical = env.CANONICAL_HOST || url.hostname.replace(/^www\./, '')
     const api = url.pathname.startsWith('/api/v1/')
     if (![canonical, 'www.' + canonical].includes(url.hostname)) return new Response(null, {status: 404})
     if (url.protocol !== 'https:' || url.hostname !== canonical) {
       url.protocol = 'https:'
-      url.host = canonical
+      url.hostname = canonical
+      url.port = ''
       return Response.redirect(url, 308)
     }
     const auth = request.headers.get('Authorization')

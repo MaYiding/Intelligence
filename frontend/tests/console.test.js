@@ -5,6 +5,8 @@ import { gunzipSync } from 'node:zlib'
 import { browseGraph, indexGraph } from '../src/utils/graphIndex.js'
 import { markerRadius, overviewFrame, overviewLayout, nearestLink, vectorGeometry } from '../src/utils/graphOverview.js'
 import { renderMarkdown } from '../src/utils/markdown.js'
+import { reportMarkdown } from '../src/utils/reportExport.js'
+import { bodyLength, chapterInfo, relatedChapters, reportLabels } from '../src/utils/reportReader.js'
 import { discussionFeed, interleaveRounds } from '../src/utils/timeline.js'
 
 const fixture = file => readFileSync(new URL('../src/mock/data/' + file, import.meta.url))
@@ -112,4 +114,73 @@ test('Markdown renders tables, ordered lists and citations without loading embed
   assert.match(hostile, /data-citation="1"/)
   assert.match(hostile, /&lt;img src=x&gt;/)
   assert.match(hostile, /〔证据 2〕/)
+})
+
+test('report counts only unique Han prose and maps sparse citations by global position', () => {
+  const section = { content: [
+    '### 小节名称', '正文 **分析** ABC 12 〔证据 3〕', '正文分析〔证据 1〕', '进展〔证据 3〕',
+    '|表头|', '  |表内文字|', '> 摘录原文', '## 章名',
+  ].join('\n') }
+  assert.equal(bodyLength([section, section]), 6)
+  const chapter = chapterInfo(section, ['first', 'second', 'third'])
+  assert.deepEqual(chapter.numbers, [3, 1])
+  assert.deepEqual(chapter.headings, ['小节名称'])
+  assert.deepEqual(chapter.ids, ['third', 'first'])
+  assert.deepEqual(chapter.labels, ['证据 3', '证据 1'])
+  assert.match(chapter.html, /data-citation="3"/)
+  const sourceLabels = reportLabels(['second', 'extra', 'first'], ['first', 'second'])
+  assert.deepEqual(sourceLabels, ['报告证据 2', '补充原文 1', '报告证据 1'])
+  assert.match(renderMarkdown('正文〔证据 1〕', { labels: sourceLabels }), /data-citation="1" aria-label="查看报告证据 2"/)
+})
+
+test('long report, review records, figures, voices and follow-ups share a single reference index', () => {
+  const { sections, citations, entries } = snapshot.report.payload
+  const info = sections.map(s => chapterInfo(s, citations))
+  const final = entries.at(-1)
+  assert.equal(bodyLength(sections), final.characters)
+  assert.ok(final.characters >= 30000)
+  assert.equal(info.flatMap(c => c.headings).length, final.subsections)
+  assert.deepEqual([...new Set(info.flatMap(c => c.ids))], citations)
+  assert.deepEqual(entries.filter(e => e.action === 'chapter').map(e => e.ids), info.map(c => c.ids))
+  assert.equal(entries.filter(e => e.action === 'review').length, sections.length)
+  const people = new Map(snapshot.simulation.turns.map(t => [t.agent_id, t]))
+  for (const [i, chapter] of sections.entries()) {
+    for (const row of chapter.figure?.rows || []) assert.ok(info[i].numbers.includes(row.ref))
+    for (const id of chapter.turn_ids) {
+      const voice = people.get(id)
+      const labels = reportLabels(voice.citations, citations)
+      assert.ok(voice.citations.every(k => info[i].ids.includes(k)))
+      assert.match(renderMarkdown(voice.statement, {labels}), /查看报告证据 \d+/)
+    }
+  }
+  for (const { replies: { report: reply } } of snapshot.questions.report) {
+    const labels = reportLabels(reply.citations, citations)
+    assert.ok(labels.length && labels.every(label => label.startsWith('报告证据 ')))
+    const html = renderMarkdown(reply.answer, {labels})
+    assert.doesNotMatch(html, /〔证据 /)
+    for (const label of labels) assert.ok(html.includes('查看' + label))
+  }
+})
+
+test('answer links only open chapters with shared sources; export retains chapter and evidence anchors', () => {
+  const { report, simulation, evidence, questions } = snapshot
+  const { entries, citations, sections } = report.payload
+  for (const item of questions.report) {
+    const ids = item.replies.report.citations
+    const links = relatedChapters(entries, ids)
+    assert.ok(links.length && links.length <= 2)
+    for (const i of links) {
+      const record = entries.find(e => e.action === 'chapter' && e.chapter === i)
+      assert.ok(record.ids.some(id => ids.includes(id)))
+    }
+  }
+  const text = reportMarkdown(report, simulation.turns, evidence)
+  assert.equal((text.match(/<a id="chapter-/g) || []).length, sections.length)
+  assert.equal((text.match(/<a id="source-/g) || []).length, citations.length)
+  assert.doesNotMatch(text, /seg_[a-f0-9]+|〔证据 |undefined/)
+  for (const [,id] of text.matchAll(/\]\(#([^)]+)\)/g)) assert.ok(text.includes('<a id="' + id + '">'))
+  for (const id of citations) assert.ok(text.includes(evidence[id].url))
+  assert.throws(() => reportMarkdown(report, simulation.turns, {}), /报道/)
+  const table = renderMarkdown('| 项目 | 内容 |\n| --- | --- |\n| 一 | 收入 |')
+  assert.match(table, /<td data-column="项目">一<\/td>/)
 })

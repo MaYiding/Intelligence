@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import live from './live.mjs'
 import demo from './demo.mjs'
-const app = 'https://intelligence.oracleproto.com'
+const app = 'https://live.example.org'
 const auth = 'Basic ' + btoa('test:fixture')
 const req = (path, args = {}) => new Request(app + path, args)
 const fake = () => {
@@ -31,7 +31,7 @@ test('Live guards every asset, page and API. No VPC call until credentials are p
 })
 test('Canonical HTTPS, deep links, same-origin posts and private API routing', async () => {
   const env = fake()
-  const redirect = await live.fetch(new Request('https://www.intelligence.oracleproto.com/console?view=graph'), env)
+  const redirect = await live.fetch(new Request('https://www.live.example.org/console?view=graph'), env)
   assert.equal(redirect.headers.get('location'), app + '/console?view=graph')
   const headers = {authorization:auth}
   const home = await live.fetch(req('/console/process/abc', {headers}), env)
@@ -53,4 +53,14 @@ test('Offline connector fails closed, demo needs no auth or gateway', async()=>{
   const response=await demo.fetch(req('/console/report/example'),env)
   assert.equal(await response.text(),'/')
   assert.equal((await demo.fetch(req('/api/v1/health'),env)).status,404)
+})
+
+test('Optional host restriction and missing VPC binding both fail closed', async () => {
+  const env = { ...fake(), CANONICAL_HOST: 'live.example.org' }
+  const headers = { authorization: auth }
+  const other = new Request('https://other.example.org/console', { headers })
+  assert.equal((await live.fetch(other, env)).status, 404)
+  delete env.GATEWAY
+  assert.equal((await live.fetch(req('/console', { headers }), env)).status, 503)
+  assert.equal(env.calls.length, 0)
 })

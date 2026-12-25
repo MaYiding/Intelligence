@@ -130,21 +130,11 @@ class Settings:
         host = urlsplit(url).hostname or ""
         return not bypass_proxy(host, self.no_proxy)
 
-
     def masked(self) -> dict:
-        """返回可记录到日志或接口的配置视图，不暴露密钥。"""
-        def hint(value: str) -> str | None:
-            return f"…{value[-4:]}" if value else None
+        """Status for diagnostics. Omit credentials, hostnames and local directories."""
         return {
-            "root": str(self.root),
-            "http_proxy": self.http_proxy or None,
-            "no_proxy": list(self.no_proxy),
-            "jev": {"configured": self.jev_configured, "key_hint": hint(self.jev_api_key),
-                    "base_url": self.jev_base_url, "model": self.jev_model,
-                    "max_retries": self.jev_max_retries},
-            "gen": {"configured": self.gen_configured, "key_hint": hint(self.gen_api_key),
-                    "base_url": self.gen_base_url or None, "model": self.gen_model or None,
-                    "temperature": self.gen_temperature},
-            "state_dir": str(self.state_dir), "corpus_dir": str(self.corpus_dir),
+            "proxy_enabled": bool(self.http_proxy),
+            "jev": {"configured": self.jev_configured, "max_retries": self.jev_max_retries},
+            "gen": {"configured": self.gen_configured, "temperature": self.gen_temperature},
             "cache_only": self.cache_only,
         }

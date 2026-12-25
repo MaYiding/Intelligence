@@ -1,50 +1,78 @@
-# 情报推演站点与本机启停
+# 可选部署 · Cloudflare Workers
 
-| 站点 | 访问方式 | 本机休眠或断网时 |
+这套部署将公开演示与受保护的真实工作台分开。域名、账号、网关服务标识和通道令牌均由部署者自行配置。本地或 Docker Compose 运行请直接看 [根目录说明](../README.md)。
+
+| Worker | 构建产物 | 访问方式 |
 | --- | --- | --- |
-| [公开演示](https://demo.intelligence.oracleproto.com/) · [www](https://www.demo.intelligence.oracleproto.com/) | 直接打开，使用构建时打包的演示快照 | 正常可用 |
-| [真实工作台](https://intelligence.oracleproto.com/) · [www](https://www.intelligence.oracleproto.com/) | 浏览器弹出用户名和密码框，www 会保留路径转到主域 | 无法验证身份或使用后端 |
+| `intelligence-demo` | `frontend/dist-demo/` | 静态站点，无需连接后端。 |
+| `intelligence-live` | `frontend/dist/` | 先经过 Worker 和口令网关验证，再读取网页或访问同源 API。 |
 
-## 平时怎么用
+## 1. 构建
 
-在已配置的 Mac 上，双击 **启动真实站.command**。看到“真实站已启动”就可以关闭终端窗口，打开真实站并输入网站账号。双击 **停止真实站.command** 可关闭通道。启动器没有安装开机自启项，重启电脑后按需再点一次。休眠会使通道暂时断开。
+在仓库根目录执行对应命令。每次构建都会安装前端依赖、执行前端与 Worker 测试，并检查静态资源。两个任务可在独立的构建环境运行。
 
-当前机器已将启动器和说明安装到项目根目录的 `.intelligence.local`。在 Finder 访达窗口按 Shift + Command + G，输入本机项目目录并在末尾加上 `/.intelligence.local` 即可进入。仓库同步后，也可直接使用 `cloudflare/` 里的同名脚本。两处共用本机凭据和进程记录。
-
-也可以在项目根目录手动运行下面的命令。每次只执行需要的那一行。
-
-```bash
-/usr/bin/python3 .intelligence.local/manage.py start
-/usr/bin/python3 .intelligence.local/manage.py status
-/usr/bin/python3 .intelligence.local/manage.py stop
-/usr/bin/python3 .intelligence.local/manage.py restart
+```sh
+bash cloudflare/build.sh demo
+bash cloudflare/build.sh live
 ```
 
-启动器按顺序检查或启动真实后端、密码网关和通道。如果已有本项目的真实后端在运行，启动器会复用它。停止时只关闭本工具启动并记录的进程。已有后端如果后来单独退出，重新点一次启动即可。请等正在执行的推演或报告任务完成后再停止本工具启动的后端。
+如使用 Workers Builds，把对应命令配置为构建命令，生产分支可设为 `main`。每个项目分别设置发布命令，按需修改 Worker 名称。域名在 Cloudflare 控制台中分配，默认关闭公共开发地址和预览 URL。
 
-## 修改网站密码
+## 2. 公开演示
 
-请用较长的随机密码。以下命令只在终端交互输入口令，不会回显。在项目根目录执行，将示例用户名换为要使用的账号。更改后重启网关生效，浏览器可能记住旧密码，可用新的隐私窗口重新登录。
-
-```bash
-backend/.venv/bin/python .intelligence.local/gateway.py --set-password YOUR_USERNAME
-/usr/bin/python3 .intelligence.local/manage.py restart
+```sh
+npx --yes wrangler@4.176.0 deploy --config cloudflare/demo.jsonc
 ```
 
-## 服务边界与排查
+为演示 Worker 绑定独立的自定义域名。访问 `/console/report/demo_company_ai_report` 应能直接看到报告，访问 `/api/v1/health` 应得到 404。不要为演示站连接 API 或提供模型密钥。
 
-- 真实站由 Worker 先验证身份，再提供前端资源。浏览器同源请求的 `/api/v1/` 由网关转发到本机后端。登录后允许正常使用真实功能，包括可能产生费用的模型调用。网站口令不会转发给应用后端。
-- 专用 Tunnel 通过 Cloudflare Workers VPC 连接到本机 `127.0.0.1:18600` 的密码网关，无需公网源站域名。后端只监听 `127.0.0.1:8600`。本机 `127.0.0.1:19602/ready` 用于检查通道连接。演示站没有接入该通道。
-- 看到 401 时检查网站账号，429 时请等待五分钟。503 时检查电脑网络并运行 `status`，必要时执行 `restart`。本地日志在 `.intelligence.local/` 的 `backend.log`、`gateway.log` 和 `tunnel.log`。已被复用的后端沿用原来的日志位置。
-- 在新电脑部署需先按项目说明配置本地后端、数据和 `.env`，安装 `cloudflared`，从 Cloudflare 取得该专用通道的令牌并安全放入 `.intelligence.local/tunnel.token`。目录权限设为 700，令牌权限设为 600。首次可使用 `backend/.venv/bin/python cloudflare/gateway.py --set-password YOUR_USERNAME` 生成本机口令校验文件，然后双击仓库中 `cloudflare/启动真实站.command`。勿将令牌、口令或本机配置目录上传到 Git。
+## 3. 真实工作台
 
-## 自动发布
+### 在运行后端的主机上
 
-两个 Cloudflare Workers 项目通过 Workers Builds 分别跟踪 GitHub 仓库的 `main` 分支。推送后各自执行测试、构建和发布。仅保存在本地的修改不会上线。真实后端和本机网关仍由本机运行，云端构建不会替换它们。
+先按根目录说明准备 `.env` 和后端虚拟环境，再安装 `cloudflared`。新建专用 Tunnel，通过 Workers VPC 服务连接到本机口令网关 `127.0.0.1:18600`，网关再访问 `127.0.0.1:8600`。这两个端口都保持本机监听，无需公开源站地址。
 
-| 项目 | 在仓库根目录执行的构建命令 | 发布命令 |
-| --- | --- | --- |
-| intelligence-demo | `bash cloudflare/build.sh demo` | `npx --yes wrangler@4.176.0 deploy --config cloudflare/demo.jsonc` |
-| intelligence-live | `bash cloudflare/build.sh live` | `npx --yes wrangler@4.176.0 deploy --config cloudflare/live.jsonc` |
+```sh
+mkdir -p .intelligence.local
+chmod 700 .intelligence.local
+backend/.venv/bin/python cloudflare/gateway.py --set-password YOUR_USERNAME
+```
 
-每次发布可在 GitHub 提交检查和 Cloudflare 对应项目的 Builds 页面核对提交号与结果。
+将 `YOUR_USERNAME` 替换为登录名，按提示输入口令。把通道令牌单独保存到 `.intelligence.local/tunnel.token`，不要把令牌写在命令行、代码或构建参数中。完成后执行以下命令。
+
+```sh
+chmod 600 .intelligence.local/tunnel.token
+python3 cloudflare/manage.py start
+python3 cloudflare/manage.py status
+```
+
+管理器会复用已就绪的真实后端，仅停止自己启动和记录的进程。macOS 可使用本目录的启动和停止脚本，或在终端运行管理命令。若可执行文件不在搜索路径内，可用环境变量 `CLOUDFLARED_BIN` 指定。更改口令后用 `python3 cloudflare/manage.py restart` 重启网关。用 `python3 cloudflare/manage.py stop` 停止连接前，请等待正在运行的任务结束。
+
+### 在 Cloudflare 上
+
+- **已有部署**的 `live.jsonc` 通过 Wrangler 的 `inherit` 绑定复用上一个版本名为 `GATEWAY` 的 VPC 服务。配置中的 `unsafe.bindings` 属于实验性接口，升级 Wrangler 前应先验证。只有已经绑定网关的 Worker 可以沿用这一配置。
+- **首次部署**时，在同一目录创建 `cloudflare/live.local.jsonc`，复制 `live.jsonc` 的内容并移除整个 `unsafe` 字段，改用下方的 `vpc_services` 字段。把占位符替换为自己创建的服务 ID。首次发布使用本地副本，此后可用仓库配置继承绑定。该副本已被 Git 忽略。
+
+```json
+{
+  "vpc_services": [
+    { "binding": "GATEWAY", "service_id": "<YOUR_VPC_SERVICE_ID>" }
+  ]
+}
+```
+
+```sh
+# 首次发布
+npx --yes wrangler@4.176.0 deploy --config cloudflare/live.local.jsonc
+
+# 已有绑定的后续发布
+npx --yes wrangler@4.176.0 deploy --config cloudflare/live.jsonc
+```
+
+将真实工作台的自定义域名分配给这个 Worker。可选的 `www.` 别名会重定向到去掉该前缀的 HTTPS 主域，请一并绑定主域。保持 `assets.run_worker_first` 为真，使页面、静态文件和 API 都经过登录验证。可在部署配置的 `vars.CANONICAL_HOST` 中额外限定主域。
+
+### 验收与排查
+
+未登录访问真实站的 `/console` 和 `/api/v1/health` 都应返回 401。登录后健康接口应返回 `mode=live`。网站口令只用于网关校验。登录后可发起计费的模型请求，请限制账号使用范围。
+
+出现 429 时稍候再试。出现 503 时先检查绑定和本机通道，执行 `python3 cloudflare/manage.py status` 确认三个服务的状态。运行日志与本机配置一起存放在 `.intelligence.local/`。主机休眠、断网或关闭通道时，真实站暂不可用，演示站仍可独立运行。

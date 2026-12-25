@@ -2,7 +2,7 @@
 """从 CodeV3 的 v2 语料快照里，按确定性规则选出初始测试语料。
 
 规则：每家企业取发布时间最新的 N 篇（默认 15）。
-排序键 = (published_at 降序, url 升序)，同样的输入永远得到同样的结果，所以可以重放。
+按 (published_at, url) 升序排列，取末尾 N 篇，同样的输入永远得到同样的结果，所以可以重放。
 
 输出（都入库，保证流水线可重放）：
     data/corpus/companies/<slug>.json   每家企业一个文件，结构与来源一致（company + items）
@@ -19,6 +19,8 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+
+from public_data import mask_contacts
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -92,7 +94,8 @@ def main() -> int:
         name = data.get("company") or slug
         payload = {"company": name, "slug": slug, "items": picked}
         target = companies_dir / f"{slug}.json"
-        target.write_text(json.dumps(payload, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        encoded = json.dumps(payload, ensure_ascii=False, indent=1)
+        target.write_text(mask_contacts(encoded) + "\n", encoding="utf-8")
 
         companies.append({
             "slug": slug,
@@ -114,7 +117,6 @@ def main() -> int:
             f"每家企业取发布时间最新的 {args.per_company} 篇："
             "按 (published_at, url) 升序排序后取末尾 N 篇，文件内按时间升序保存；同样的输入结果不变"
         ),
-        "source": str(source),
         "total_articles": sum(c["article_count"] for c in companies),
         "companies": companies,
     }

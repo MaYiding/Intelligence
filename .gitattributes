@@ -1,0 +1,5 @@
+# The manifest verifies the bytes of each corpus document.
+data/corpus/**/*.json text eol=lf
+*.sh text eol=lf
+*.command text eol=lf
+*.gz binary

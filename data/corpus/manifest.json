@@ -3,7 +3,6 @@
  "version": 1,
  "created_at": "2026-12-19T13:14:43+00:00",
  "rule": "每家企业取发布时间最新的 15 篇：按 (published_at, url) 升序排序后取末尾 N 篇，文件内按时间升序保存；同样的输入结果不变",
- "source": "/Users/mayiding/Git/Research/数据库-图/CodeV3/data/corpus/v2",
  "total_articles": 450,
  "companies": [
   {
@@ -404,7 +403,7 @@
    "first_published_at": "2026-07-03T11:27:00+08:00",
    "last_published_at": "2026-09-18T15:09:00+08:00",
    "file": "companies/tesla.json",
-   "sha256": "517cae04295709655c16ab4c015b1e2ef8bc9ac066f59e84b6d55f9a6ad0b13d"
+   "sha256": "0d68d3990dd3f5a137562b3044a0733793b26fc895ac896a8cb2af62d68d49fd"
   },
   {
    "slug": "vivo",

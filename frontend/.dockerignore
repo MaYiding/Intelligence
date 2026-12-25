@@ -1,0 +1,16 @@
+*
+!package.json
+!package-lock.json
+!index.html
+!vite.config.js
+!postcss.config.js
+!src/
+!src/**
+!public/
+!public/**
+!nginx.conf
+!nginx-live.conf
+.env*
+**/.env*
+**/*.local
+**/.DS_Store

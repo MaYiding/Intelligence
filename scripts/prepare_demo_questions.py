@@ -112,5 +112,5 @@ if __name__ == '__main__':
     parser.add_argument('--jobs', type=int, default=10)
     parser.add_argument('--wait', action='store_true')
     args = parser.parse_args()
-    dest = args.output or Path('data/state/full-20261220') / (args.report_id + '-questions.json')
+    dest = args.output or Path('data/state') / (args.report_id + '-questions.json')
     capture(args.report_id, ROOT / dest, min(16, max(1, args.jobs)), args.wait)

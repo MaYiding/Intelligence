@@ -193,7 +193,7 @@ export function vectorGeometry(layout) {
   return { edges, nodes:[...groups.values()] }
 }
 
-export function attachOverview(svg, layout, { open, openRelation, dismiss, edgeLabels, labelLayer }) {
+export function attachOverview(svg, layout, { open, openRelation, dismiss, edgeLabels, labelLayer, onZoom }) {
   const { points, links, dense, tree, hubs, byId } = layout
   const el = select(svg)
   const labelElements = []
@@ -236,6 +236,7 @@ export function attachOverview(svg, layout, { open, openRelation, dismiss, edgeL
   let w, h, view, hover, active, highlighted = new Set(), frame, fitScale
   const behavior = zoom().extent(() => [[0,0],[w,h]]).clickDistance(4).on('zoom', event => {
     view = event.transform
+    onZoom?.(view.k / fitScale)
     hover = null
     render()
   })
@@ -304,12 +305,16 @@ export function attachOverview(svg, layout, { open, openRelation, dismiss, edgeL
     const dpi = window.devicePixelRatio || 1
     const boxes = []
     // Keep text off the scope readout, the legend and the relationship switch.
-    const reserved = [[0, 0, Math.min(w, 255), w < 430 ? 25 : 33]]
+    const reserved = [[0, 0, Math.min(w, dense ? 323 : 255), w < 430 ? 32 : 40]]
     if (w > 600 && h > 350) reserved.push([0, h - 55, 306, h])
     reserved.push([w - 165, h - (w > 600 ? 55 : 38), w, h])
     const compact = w < 480 || h < 320
-    const minLabels = compact ? (h < 245 ? 4 : 9) : Math.min(hubs.length, 30)
-    const budget = Math.min(94, Math.max(minLabels, Math.floor(w * h / (dense && localZoom < 4 ? 13400 : 9000))))
+    // In a single company neighbourhood, keep enough space between the
+    // longer article labels to read them without hiding adjacent points.
+    const detail = dense && localZoom >= 2.5
+    const minLabels = compact ? (h < 245 ? 4 : 8) : Math.min(hubs.length, detail ? 12 : 30)
+    const labelArea = detail ? 17500 : dense ? 13400 : 9000
+    const budget = Math.min(94, Math.max(minLabels, Math.floor(w * h / labelArea)))
     function label(text, cx, cy, strong, subject, relation = false) {
       if (!text || boxes.length >= budget || cx < 0 || cx > w) return
       const size = strong ? (compact ? 12 : 13) : (compact ? 11 : 12)
@@ -341,7 +346,8 @@ export function attachOverview(svg, layout, { open, openRelation, dismiss, edgeL
       if (el.textContent !== title) el.textContent = title
       el.style.cssText = 'left:' + left + 'px;top:' + top + 'px;width:' + width +
         'px;height:' + height + 'px;font-size:' + size + 'px'
-      boxes.push([left-2, top-1, left+width+2, top+height+1])
+      boxes.push(detail ? [left-10, top-7, left+width+10, top+height+7]
+        : [left-2, top-1, left+width+2, top+height+1])
     }
     const priority = p => p === focus ? 5 : p.hub && compact && localZoom < 1.5 ? 4.5 : highlighted.has(p.node.uuid) ? 4 : p.hub ? 3 : 1
     labels.sort((a, b) => priority(b) - priority(a) || b.adjacent.length - a.adjacent.length)
@@ -414,6 +420,16 @@ export function attachOverview(svg, layout, { open, openRelation, dismiss, edgeL
   return {
     fit, render, viewport: layout.frame,
     zoomBy(scale) { el.call(behavior.scaleBy, scale) },
+    zoomToDetails() {
+      // Centre on the nearest company in the current view, even after panning.
+      const [x,y] = view.invert([w/2,h/2])
+      const distance = p => (p.x - x) ** 2 + (p.y - y) ** 2
+      const target = hubs.reduce((near,p) => !near || distance(p) < distance(near) ? p : near, null)
+      // Use a relative zoom. A fixed world scale under a small viewport
+      // can leave only the space reserved for the central hub in view.
+      const scale = Math.min(behavior.scaleExtent()[1], fitScale * 6)
+      el.call(behavior.transform, zoomIdentity.translate(w/2,h/2).scale(scale).translate(-(target?.x ?? x),-(target?.y ?? y)))
+    },
     highlight(ids) { highlighted = new Set(ids); render() },
     select(id, move = false) {
       activeLink = null

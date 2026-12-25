@@ -4,18 +4,49 @@
     <div class="report-nav">
       <RouterLink :to="{ name:'SimulationRun', params:{simulationId:report.simulation_id}, query:{action:mock?'archive':'view'} }">← 回看推演发言</RouterLink>
       <button v-if="mock && !replaying" class="replay-link" @click="restart">↻ 回放报告生成</button>
-      <button class="narrow-tab" @click="showProcess=!showProcess">{{ showProcess ? '查看正文' : '生成过程' }}</button>
-      <RouterLink v-if="done" class="narrow-tab advance" :to="interaction">进入深度互动 →</RouterLink>
+      <button v-if="done" type="button" class="focus-toggle" :aria-pressed="readingOnly" @click="readingOnly=!readingOnly">
+        {{ readingOnly ? '查看生成记录' : '专注阅读' }}
+      </button>
+      <button v-if="awayFromSteps && !readingOnly && (done || clock.paused.value)" type="button"
+        class="back-steps" :class="{ 'only-wide':!showProcess }" @click="right.scrollTop=0">↑ 回到步骤</button>
+      <button class="narrow-tab" @click="togglePane">{{ showProcess ? '查看正文' : '生成过程' }}</button>
+      <RouterLink v-if="done" class="narrow-tab advance" :class="{ focused:readingOnly }" :to="interaction">进入深度互动 →</RouterLink>
     </div>
-    <div class="main-split-layout" :class="{ 'show-process':showProcess }">
-      <div class="left-panel report-style" ref="left">
+    <div class="main-split-layout" :class="{ 'show-process':showProcess, 'reading-only':readingOnly }">
+      <div class="left-panel report-style" ref="left"
+        @wheel.passive="pauseReading" @touchmove.passive="pauseReading" @click="pauseReading" @keydown="pauseReading">
         <HistoryNotice :simulation="simulation" />
         <div v-if="report.error || report.status==='failed'" role="alert" class="retry-warning">
           <p v-if="hasReport">更新报告失败，当前保留上一次成功的版本。</p>
           <p>{{ report.error || '报告生成失败' }}</p>
           <button :disabled="retrying" @click="$emit('retry')">{{ retrying ? '正在重试…' : '重新生成报告' }}</button>
         </div>
-        <ReportArticle v-if="displayReport" ref="article" :report="displayReport" :graph-id="graphId" :limit="visible" />
+        <ReportArticle v-if="displayReport" ref="article" :report="displayReport" :graph-id="graphId" :limit="visible"
+          :turns="turns" :question="plan?.study_question" :complete="done" :replay="replaying"
+          :writing="writing" :reviews="reviews" @review="goReview">
+          <template v-if="mock && done" #tools>
+            <button class="download-report" type="button" :disabled="exporting" @click="downloadReport">
+              {{ exporting ? '正在整理原文…' : '↓ 导出 Markdown' }}
+            </button>
+            <small v-if="exportError" role="alert">{{ exportError }}</small>
+          </template>
+          <template #research>
+            <EvidenceReferences v-if="preview" reader inline-only :graph-id="graphId" :ids="[preview.id]"
+              :labels="turnLabels({citations:[preview.id]})">
+              <button class="source-preview" type="button" data-citation="1">
+                <span>入选原文 · {{ preview.source }}　{{ preview.published_at?.slice(0,10) }}<em>查看原文 ↗</em></span>
+                <b>{{ preview.title }}</b>
+                <span class="preview-quote">{{ preview.quote }}</span>
+              </button>
+            </EvidenceReferences>
+            <div v-else-if="replaying && recent?.action==='verify' && sampleTurn" class="source-preview">
+              <span>核对模拟发言 · {{ sampleTurn.agent_name }}　{{ sampleTurn.profession }}</span>
+              <EvidenceReferences reader inline-only :graph-id="graphId" :ids="sampleTurn.citations" :labels="turnLabels(sampleTurn)">
+                <div v-html="renderMarkdown(sampleTurn.statement,{labels:turnLabels(sampleTurn)})"></div>
+              </EvidenceReferences>
+            </div>
+          </template>
+        </ReportArticle>
         <div v-else-if="report.status!=='failed'" class="generating" role="status">
           <b>报告生成中</b>
           <h1>{{ plan?.title || '企业情报推演报告' }}</h1>
@@ -23,7 +54,8 @@
           <p>正在综合本轮推演和原文证据。正文通过引用校验后将自动显示。</p>
         </div>
       </div>
-      <div class="right-panel" ref="right">
+      <div class="right-panel" ref="right" @wheel.passive="pauseReading" @touchmove.passive="pauseReading"
+        @keydown="pauseReading" @scroll.passive="awayFromSteps=$event.target.scrollTop>240">
         <div class="workflow-overview">
           <div class="workflow-metrics">
             <div class="metric"><span class="metric-label">章节</span><span class="metric-value mono">{{ visible }}/{{ sections.length || '待生成' }}</span></div>
@@ -45,39 +77,43 @@
           <div class="workflow-divider"></div>
         </div>
         <div class="workflow-timeline">
-          <h2>报告智能体 · {{ replaying ? '生成过程回放' : done ? '生成记录' : '正在分析' }}</h2>
+          <h2>报告智能体 · {{ done ? '生成记录' : replaying ? '生成过程回放' : '正在分析' }}
+            <span v-if="entries.length">{{ entries.length }}{{ !done && replaying ? ' / ' + records.length : '' }} 步</span>
+          </h2>
           <p v-if="!entries.length" class="empty-record">正在准备研究提纲与资料索引…</p>
           <div v-for="(entry,i) in entries" :key="i + '-' + entry.title" class="timeline-item node--done"
-            :class="{ current: !done && i===entries.length-1 }" :data-kind="entry.action" ref="timeline">
+            :class="{ current: !done && i===entries.length-1 }" :data-kind="entry.action" :ref="el=>timeline[i]=el">
             <div class="timeline-connector"><div class="connector-dot dot-done"></div><div class="connector-line"></div></div>
             <details class="timeline-content" @click="pauseReading">
               <summary class="timeline-header"><span class="action-label">{{ entry.title }}</span><span class="action-time">{{ entry.note }}　⌄</span></summary>
               <div class="timeline-body">
+                <button v-if="entry.chapter!=null && entry.chapter < visible" class="replay-link locate-chapter"
+                  @click="goChapter(entry.chapter)">定位正文章节 →</button>
                 <p v-if="entry.text">{{ entry.text }}</p>
                 <div v-if="entry.query" class="search-terms"><span v-for="term in entry.query" :key="term">{{ term }}</span></div>
                 <ol v-if="entry.headings" class="entry-outline"><li v-for="heading in entry.headings" :key="heading">{{ heading }}</li></ol>
                 <time v-if="entry.timestamp" class="entry-time">{{ formatStamp(entry.timestamp) }}</time>
-                <template v-if="entry.turns">
+                <template v-if="entry.turns?.length">
+                  <p class="entry-voices">{{ entry.action==='verify' ? '本轮模拟发言' : '本章相关发言' }} · {{ entry.turns.length }} 条</p>
                   <details v-for="turn in entry.turns.slice(0,turnLimit)" :key="turn.round + '-' + turn.agent_id" class="turn">
                     <summary>第 {{ turn.round }} 轮 · {{ turn.agent_name }} · {{ turn.platform === 'twitter' ? '资讯广场' : '话题社区' }}</summary>
-                    <EvidenceReferences :graph-id="graphId" :ids="turn.citations">
-                      <div class="generated-content" v-html="renderMarkdown(turn.statement,{citationCount:turn.citations.length})"></div>
+                    <EvidenceReferences reader inline-only :graph-id="graphId" :ids="turn.citations" :labels="turnLabels(turn)">
+                      <div class="generated-content" v-html="renderMarkdown(turn.statement,{labels:turnLabels(turn)})"></div>
                     </EvidenceReferences>
                   </details>
                   <button v-if="entry.turns.length>turnLimit" class="replay-link" @click="turnLimit+=20">再查看 {{ Math.min(20,entry.turns.length-turnLimit) }} 条发言</button>
                 </template>
-                <EvidenceReferences v-if="entry.ids?.length" :graph-id="graphId" :ids="entry.ids" :labels="entry.labels" />
-                <button v-if="entry.chapter!=null && entry.chapter < visible" class="replay-link" @click="goChapter(entry.chapter)">定位正文章节 →</button>
+                <EvidenceReferences v-if="entry.ids?.length" reader :graph-id="graphId" :ids="entry.ids" :labels="entry.labels" />
               </div>
             </details>
           </div>
         </div>
       </div>
     </div>
-    <details class="console-logs" open>
+    <details class="console-logs" :open="!done">
       <summary>{{ mock ? '回放日志' : '控制台输出' }}</summary>
       <div class="log-content" ref="log">
-        <div v-for="(line,i) in layout.systemLogs.value" :key="i" class="log-line"><span class="log-msg">{{ line.time }}　{{ line.msg }}</span></div>
+        <div v-for="(line,i) in reportLogs" :key="i" class="log-line"><span class="log-msg">{{ line.time }}　{{ line.msg }}</span></div>
       </div>
     </details>
   </div>
@@ -86,9 +122,10 @@
 <script setup>
 import { computed, inject, nextTick, onMounted, ref, watch, watchEffect } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { apiMode } from '@/api'
+import { apiMode, getEvidence } from '@/api'
 import { useReplay, writeState } from '../../utils/replay'
 import { renderMarkdown } from '../../utils/markdown'
+import { reportLabels } from '../../utils/reportReader'
 import EvidenceReferences from './EvidenceReferences.vue'
 import HistoryNotice from './HistoryNotice.vue'
 import ReportArticle from './ReportArticle.vue'
@@ -101,7 +138,38 @@ const mock = apiMode === 'mock'
 const router = useRouter(), route = useRoute()
 const replaying = mock && route.query.replay === '1'
 const showProcess = ref(replaying || props.report.status==='running')
-const article = ref(null), left = ref(null), right = ref(null), log = ref(null), timeline = ref([])
+const article = ref(null), left = ref(null), right = ref(null), log = ref(null)
+const timeline = []
+const readingOnly = ref(false), awayFromSteps = ref(false)
+const exporting = ref(false), exportError = ref('')
+async function downloadReport() {
+  if (!mock || !done.value || exporting.value) return
+  exporting.value=true
+  exportError.value=''
+  try {
+    const { reportMarkdown } = await import('../../utils/reportExport')
+    const sources = await Promise.all(citations.value.map(async id => {
+      const result=await getEvidence(props.graphId,id)
+      if (!result.success) throw new Error('缺少原文')
+      return [id,result.data]
+    }))
+    const text=reportMarkdown(props.report,turns.value,Object.fromEntries(sources))
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob([text], {type:'text/markdown;charset=utf-8'}))
+    link.download='企业 AI 投入与业务价值研究报告.md'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+  } catch {
+    exportError.value='报告未能导出，请重试。'
+  } finally {
+    exporting.value=false
+  }
+}
+const reportLogs = computed(() => mock
+  ? entries.value.map((entry,i)=>({time:'步骤 ' + number(i), msg:entry.title + ' · ' + entry.note}))
+  : layout.systemLogs.value)
 const turnLimit = ref(8)
 const number = n => String(n + 1).padStart(2,'0')
 const formatStamp = stamp => new Date(stamp).toLocaleString('zh-CN',{hour12:false})
@@ -111,6 +179,7 @@ const plan = computed(() => props.simulation?.preparation?.payload)
 const turns = computed(() => props.simulation?.turns || [])
 const progress = computed(() => props.report.progress || props.report.payload || {})
 const citations = computed(() => progress.value.citations || [])
+const turnLabels = t => reportLabels(t.citations, citations.value, '发言原文')
 const displayReport = computed(() => {
   if (hasReport.value) return props.report
   const state = props.report.progress
@@ -129,20 +198,55 @@ const records = computed(() => {
       ids:refs.map(n => citations.value[n-1]), labels:refs.map(n => '证据 '+n) }
   })
 })
-const interval = 1900
-const clock = useReplay('report', Math.max(1,records.value.length) * interval, replaying)
-const done = computed(() => hasReport.value && (!replaying || clock.done.value))
-const entries = computed(() => {
-  const count = replaying ? Math.min(records.value.length, 1 + Math.floor(clock.elapsed.value / interval)) : records.value.length
-  return records.value.slice(0, count).map(record => record.action === 'verify'
-    ? { ...record, turns:turns.value } : record)
+// Leave time to read search results. Move quickly through the shorter chapter checks.
+const playbackStops = computed(() => {
+  let elapsed = 0
+  return records.value.map(({action}) => {
+    const start = elapsed
+    elapsed += ({ plan:2400, index:1400, search:2050, verify:2600, draft:1100, review:950, chapter:1350 })[action] || 900
+    return start
+  })
 })
+const clock = useReplay('report', playbackStops.value.at(-1) || 1, replaying)
+const done = computed(() => hasReport.value && (!replaying || clock.done.value))
+const entryCount = computed(() => {
+  if (!replaying || done.value) return records.value.length
+  const next = playbackStops.value.findIndex(time => time > clock.elapsed.value)
+  return next < 0 ? records.value.length : next
+})
+const annotated = computed(() => {
+  const byId = new Map(turns.value.map(t => [t.agent_id,t]))
+  return records.value.map(r => {
+    if (r.action==='verify') return { ...r, turns:turns.value }
+    if (!r.turn_ids?.length) return r
+    return { ...r, turns:r.turn_ids.map(id => byId.get(id)).filter(Boolean) }
+  })
+})
+const entries = computed(() => annotated.value.slice(0,entryCount.value))
 const visible = computed(() => done.value ? sections.value.length : entries.value.filter(e => e.action==='chapter').length)
+const recent = computed(() => entries.value.at(-1))
+const writing = computed(() => replaying && !done.value && ['draft','review'].includes(recent.value?.action)
+  ? recent.value : undefined)
+const reviews = computed(() => mock ? new Set(entries.value.filter(e => e.action==='review').map(e=>e.chapter)) : null)
+const sampleTurn = computed(() => {
+  const id = sections.value[0]?.turn_ids?.[0]
+  return turns.value.find(t => t.agent_id===id)
+})
+const preview = ref(null)
+watch(recent, async (entry, _, onCleanup) => {
+  preview.value=null
+  if (!replaying || entry?.action!=='search' || !entry.ids?.length) return
+  let active=true
+  onCleanup(() => { active=false })
+  const item=await getEvidence(props.graphId,entry.ids[0])
+  if (active && item.success) preview.value=item.data
+}, {immediate:true})
 const visibleReferences = computed(() => new Set(sections.value.slice(0,visible.value)
   .flatMap(s => [...s.content.matchAll(/〔证据 (\d+)〕/g)].map(m => m[1]))).size)
 const status = computed(() => done.value ? '已完成' : props.report.status==='failed' ? '生成失败' :
   replaying ? clock.paused.value ? '已暂停' : '回放中' : '生成中')
-const progressLabel = computed(() => entries.value.at(-1)?.title || '研究提纲')
+const progressLabel = computed(() => done.value ? '成稿 · ' + sections.value.length + ' 章'
+  : entryCount.value + '/' + records.value.length + '　' + (entries.value.at(-1)?.title || '研究提纲'))
 const stages = [
   ['研究提纲与索引',['plan','index']], ['检索相关原文',['search']], ['核对角色发言',['verify']],
   ['分章撰写与复核',['draft','review','chapter']], ['报告汇总',['complete']],
@@ -161,7 +265,20 @@ const milestones = computed(() => {
   })
 })
 function pauseReading(event) {
-  if (event.isTrusted && replaying && !clock.done.value && !clock.paused.value) clock.toggle()
+  if (event?.type==='keydown' && !['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) return
+  if (replaying && !clock.done.value && !clock.paused.value) clock.toggle()
+}
+async function togglePane() {
+  showProcess.value=!showProcess.value
+  if (!showProcess.value) pauseReading()
+  await nextTick()
+  if (showProcess.value && !done.value) scrollToEntry(timeline[entryCount.value - 1])
+}
+function scrollToEntry(node) {
+  const panel = right.value
+  if (!node || !panel?.clientHeight) return
+  const offset = node.getBoundingClientRect().top - panel.getBoundingClientRect().top
+  panel.scrollTop += offset - 12
 }
 function restart() {
   if (!replaying) {
@@ -169,28 +286,43 @@ function restart() {
     router.replace({query:{replay:'1'}})
     return
   }
+  readingOnly.value = false
+  article.value?.reset()
+  right.value.querySelectorAll('details[open]').forEach(el => { el.open=false })
   clock.restart()
   turnLimit.value = 8
   showProcess.value = true
   left.value.scrollTop = right.value.scrollTop = 0
 }
-async function goChapter(i) { showProcess.value=false; await nextTick(); article.value?.reveal(i) }
-async function focusStep(i) {
-  const target = entries.value.findIndex(e => stages[i][1].includes(e.action))
-  if (target < 0) return
-  if (replaying && !clock.done.value && !clock.paused.value) clock.toggle()
+async function goChapter(i) {
+  pauseReading()
+  showProcess.value=false
   await nextTick()
-  const el = timeline.value[target]
+  article.value?.reveal(i)
+}
+function goReview(i) {
+  readingOnly.value=false
+  showProcess.value=true
+  focusEntry(entries.value.findIndex(e => e.action==='review' && e.chapter===i))
+}
+function focusStep(i) {
+  focusEntry(entries.value.findIndex(e => stages[i][1].includes(e.action)))
+}
+async function focusEntry(target) {
+  if (target < 0) return
+  pauseReading()
+  await nextTick()
+  const el = timeline[target]
   if (!el) return
   el.querySelector('details').open = true
-  el.scrollIntoView({block:'start',behavior:'smooth'})
+  scrollToEntry(el)
 }
 watchEffect(() => layout.setStatus(done.value ? 'completed' : props.report.status==='failed' ? 'error' : 'processing',status.value))
 watch([() => entries.value.length, done], async ([count, finished], before) => {
   const last = entries.value.at(-1)
   if (!last && props.report.status!=='failed') return
   const label = props.report.status==='failed' ? '报告生成失败' : last.title + ' · ' + last.note
-  layout.addLog((replaying?'回放 · ':'') + label)
+  if (!mock) layout.addLog(label)
   await nextTick()
   if (log.value) log.value.scrollTop = log.value.scrollHeight
   if (!finished && last?.ids?.length) layout.setFocus(last.ids)
@@ -199,17 +331,23 @@ watch([() => entries.value.length, done], async ([count, finished], before) => {
     if (left.value) left.value.scrollTop = 0
     if (right.value) right.value.scrollTop = 0
     showProcess.value = false
-    const firstSearch = timeline.value.find(node => node.dataset.kind==='search')
+    right.value?.querySelectorAll('.timeline-content[open]').forEach(el => { el.open=false })
+    const firstSearch = timeline.find(node => node?.dataset.kind==='search')
     if (firstSearch) firstSearch.querySelector('details').open = true
     return
   }
-  const current = timeline.value[count - 1]
-  if (current && !clock.paused.value) {
-    const previous = timeline.value[(before?.[0] || 0) - 1]
+  // Follow a new chapter only during hands-off playback. Scrolling, opening
+  // a citation or navigating to a step pauses the clock and preserves position.
+  if (replaying && !clock.paused.value && last?.chapter!=null &&
+      last.chapter!==records.value[(before?.[0] || 0)-1]?.chapter) {
+    article.value?.reveal(last.chapter)
+  }
+  const current = timeline[count - 1]
+  if (current && (!clock.paused.value || !before?.[0])) {
+    const previous = timeline[(before?.[0] || 0) - 1]
     if (previous && previous !== current) previous.querySelector('details').open = false
     current.querySelector('details').open = true
-    if (count > 1) current.scrollIntoView({block:'nearest',behavior:'smooth'})
-    if (last?.action === 'chapter') article.value?.reveal(last.chapter)
+    if (count > 1) scrollToEntry(current)
   }
 }, { immediate:true })
 onMounted(() => clock.play())
@@ -696,6 +834,19 @@ onMounted(() => clock.play())
 .log-msg.success { color: #66BB6A; }
 
 .report-panel { container-type:inline-size; }
+.source-preview { display:block; text-align:left; width:100%; margin:0 0 18px; font-size:14px; line-height:1.8; padding:14px 16px; border:1px solid #e4e8ed; border-radius:6px; background:#f9fafb; }
+button.source-preview { cursor:pointer; }
+button.source-preview:hover { border-color:#9eafbc; }
+.source-preview > span:first-child { display:block; font-size:12px; line-height:1.6; color:#606f80; margin-bottom:6px; }
+.source-preview em { font-style:normal; color:#245779; float:right; }
+.source-preview b { display:block; margin-bottom:4px; font-weight:600; color:#172330; }
+.preview-quote { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; color:#485566; }
+.back-steps, .locate-chapter,.download-report { cursor:pointer; color:#245779; }
+.download-report { white-space:nowrap; margin-left:auto; }
+.download-report:hover { text-decoration:underline; }
+.download-report:disabled { cursor:wait; }
+.locate-chapter { margin-bottom:8px; }
+.back-steps:hover { text-decoration:underline; }
 .timeline-item { scroll-margin-block:12px; }
 .timeline-item.current { background:#fffbf7; border-color:#ffc8a7; }
 .search-terms { display:flex; flex-wrap:wrap; gap:5px; margin:9px 0; }
@@ -709,7 +860,7 @@ onMounted(() => clock.play())
 .workflow-overview,.workflow-timeline { flex-shrink:0; }
 .empty-record { color:#666; font-size:13px; }
 .main-split-layout,.left-panel,.right-panel { min-height:0; min-width:0; }
-.left-panel.report-style { min-width:0; width:48%; padding:30px clamp(24px,3.6vw,50px) 60px; }
+.left-panel.report-style { min-width:0; width:min(60%,calc(100% - 345px)); padding:0 clamp(24px,3.6vw,50px) 60px; overscroll-behavior:contain; }
 .report-nav { padding:10px 20px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; color:#444; font-size:12px; background:white; border-bottom:1px solid #eee; }
 .report-nav > :first-child { margin-right:auto; }
 .report-nav a,.replay-link,.retry-warning button { text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
@@ -732,13 +883,30 @@ onMounted(() => clock.play())
 .generating h1 { font-size:24px; margin:12px 0; font-weight:700; }
 .generating p { margin:12px 0; font-size:14px; color:#666; }
 .narrow-tab { display:none; }
+.focus-toggle { cursor:pointer; padding:0 4px; font-weight:600; color:#243648; }
+.workflow-timeline h2 span { float:right; color:#64707d; font-size:11px; font-weight:400; }
+.entry-voices { color:#556378; font-size:12px; margin:12px 0 5px; }
+.right-panel { overscroll-behavior:contain; overflow-anchor:none; }
+.timeline-item { grid-template-columns:16px minmax(0,1fr); gap:10px; }
+.timeline-connector { width:16px; }
+.timeline-item.current .connector-dot { background:#ee6436; }
+.timeline-item.current .action-label { color:#a03713; }
+.timeline-content[open] .action-time { color:#5b6570; }
+.timeline-body :deep(.references > button) { display:block; max-width:100%; }
+.timeline-body :deep(.references > span) { font-weight:600; font-size:12px; }
+@container(min-width:851px) {
+  .reading-only .right-panel { display:none; }
+  .reading-only .left-panel.report-style { width:100%; border-right:none; }
+  .narrow-tab.advance.focused { display:inline-block; }
+}
 @container(max-width:850px) {
   .narrow-tab { display:inline-block; cursor:pointer; }
+  .focus-toggle,.back-steps.only-wide { display:none; }
   .main-split-layout:not(.show-process) .right-panel, .main-split-layout.show-process .left-panel { display:none; }
-  .left-panel.report-style { width:100%; padding:20px; }
+  .left-panel.report-style { width:100%; padding:0 20px 44px; }
   .report-nav { gap:8px; padding:8px 12px; }
   .report-nav a.advance { background:black; color:white; border-radius:4px; padding:6px 10px; text-decoration:none; }
   .workflow-overview,.workflow-timeline { padding:12px; }
 }
-@container(max-width:480px){ .log-content{height:36px}.left-panel.report-style{padding:14px}.metric-right{margin:0}.wf-step{padding:9px 6px;gap:4px}.timeline-item{gap:4px;padding:10px 6px} }
+@container(max-width:480px){ .log-content{height:36px}.left-panel.report-style{padding:0 14px 40px}.metric-right{margin:0}.wf-step{padding:9px 6px;gap:4px}.timeline-item{gap:4px;padding:10px 6px} }
 </style>

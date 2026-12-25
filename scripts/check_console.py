@@ -2,19 +2,17 @@
 from __future__ import annotations
 
 import argparse
-import json
 import re
-from pathlib import Path
 
 import httpx
 
 from capture_demo import verify_capture
+from check_demo_report import load_data, verify_report
 from mirofish_intel.participants import environment
 from mirofish_intel.research import CHAPTERS, verify_chapter_figures
 from mirofish_intel.simulate import (ROLE_QUESTIONS, complete_sentence, numbers_supported, opening,
                                      reject_claimed_experience, validate_claims, validate_report_semantics)
 
-ROOT = Path(__file__).resolve().parents[1]
 LABEL = re.compile(r'〔证据 (\d+)〕')
 
 
@@ -31,6 +29,45 @@ def check_text(text, ids, excerpts, where):
     clean = re.sub(r'^\s*\d+[.、)](?!\d)\s*', '', LABEL.sub('', text), flags=re.M)
     require(numbers_supported(clean, [excerpts[k] for k in ids]), f'{where}的数字或单位不符')
     validate_claims(text)
+
+
+def check_demo(demo):
+    """Verify the complete offline edition without connecting to a live service."""
+    verify_capture(demo)
+    evidence = load_data('evidence.json.gz')
+    summary = verify_report(demo, evidence)
+    sim, body, excerpts = demo['simulation'], demo['report']['payload'], demo['evidence']
+    plan = sim['preparation']['payload']
+    people, turns = plan['profiles'], sim['turns']
+    prior = {t['agent_id']: t for t in turns}
+    require(all(item == evidence.get(k) for k, item in excerpts.items()), '演示摘录与打包原文不匹配')
+    require(list(prior) == [p['id'] for p in people], '角色与发言排期不符')
+    require([t['platform'] for t in turns] == [['twitter', 'reddit'][i % 2] for i in range(len(turns))],
+            '频道未交替发言')
+    require([q['question'] for q in demo['questions']['role']] == list(ROLE_QUESTIONS), '角色问题不匹配')
+    config = environment(plan, sim['rounds'])
+    for channel in ('twitter_config', 'reddit_config'):
+        require(demo['mock_environment'][channel] == config[channel], '频道人数或报道统计不符')
+    for i, turn in enumerate(turns, 1):
+        check_text(turn['statement'], turn['citations'], excerpts, f'演示发言 {i}')
+        reject_claimed_experience(turn['statement'])
+    check_text(body['report'], body['citations'], excerpts, '演示报告')
+    validate_report_semantics(body['report'])
+    sources = [excerpts[k] for k in body['citations']]
+    for section in body['sections']:
+        verify_chapter_figures(LABEL.sub(r'[E\1]', section['content']), sources)
+    print(summary)
+    answers = 0
+    for kind, expected in [('report', {'report'}), ('role', {p['id'] for p in people})]:
+        for item in demo['questions'][kind]:
+            require(set(item['replies']) == expected, '预录回答缺少角色')
+            for actor, reply in item['replies'].items():
+                answers += 1
+                check_text(reply['answer'], reply['citations'], excerpts, f'回答 {actor}')
+                if actor != 'report':
+                    reject_claimed_experience(reply['answer'])
+                    require(prior[actor]['citations'][0] in reply['citations'], f'{actor} 未引用本人的报道')
+    print(f'演示问答 {answers} 份，核对成功。')
 
 
 def check_report(get, project, demo):
@@ -89,21 +126,17 @@ def check_report(get, project, demo):
     for entry in body.get('entries', []):
         keys.update(entry.get('ids', []))
     if demo:
-        verify_capture(demo)
-        require(demo['simulation']['turns'] == turns and demo['simulation']['preparation'] == sim['preparation']
-                and demo['report']['payload'] == body, '演示快照与最新报告或推演不一致')
-        require(demo['questions']['version'] == body['entries'][-1]['timestamp'], '问答不是本版报告生成的')
-        require([q['question'] for q in demo['questions']['role']] == list(ROLE_QUESTIONS), '角色问题不匹配')
-        config = environment(plan, sim['rounds'])
-        for channel in ['twitter_config', 'reddit_config']:
-            require(demo['mock_environment'][channel] == config[channel], '频道人数或报道统计不符')
+        # The offline report is edited independently, but the two presentations
+        # share the saved simulation and the underlying graph evidence.
+        require(demo['simulation']['turns'] == turns and demo['simulation']['preparation'] == sim['preparation'],
+                '演示快照与当前推演或环境配置不一致')
         keys.update(demo['evidence'])
     excerpts = {}
     for key in sorted(keys):
         item = get(f"/graph/{sim['graph_id']}/evidence/{key}")
         require(item['id'] == key and item['quote'].strip(), f'{key} 缺少原文')
-        if demo:
-            require(item == demo['evidence'].get(key), f'{key} 演示原文不一致')
+        if demo and key in demo['evidence']:
+            require(item == demo['evidence'][key], f'{key} 演示原文不一致')
         excerpts[key] = item
     for i, turn in enumerate(turns, 1):
         check_text(turn['statement'], turn['citations'], excerpts, f'发言 {i}')
@@ -118,31 +151,22 @@ def check_report(get, project, demo):
             for sentence in re.split(r'(?<=[。！？])', text):
                 sources = [excerpts[body['citations'][int(i) - 1]] for i in LABEL.findall(sentence)]
                 require(numbers_supported(LABEL.sub('', sentence), sources), f"{section['title']} 有数字未能回查")
-    if demo:
-        answers = 0
-        for kind, expected in [('report', {'report'}), ('role', {p['id'] for p in people})]:
-            for item in demo['questions'][kind]:
-                require(set(item['replies']) == expected, '预录回答缺少角色')
-                for actor, reply in item['replies'].items():
-                    answers += 1
-                    check_text(reply['answer'], reply['citations'], excerpts, f'回答 {actor}')
-                    if actor != 'report':
-                        reject_claimed_experience(reply['answer'])
-                        require(prior[actor]['citations'][0] in reply['citations'], f'{actor} 未引用本人的报道')
-        print(f'演示问答 {answers} 份，核对成功。')
     print(f"{project['document_count']:,} 条资料，{len(turns)} 条发言，{len(body['citations'])} 条报告引文，"
           f"{len(keys)} 份原文可回查。{report['report_id']}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--check-demo', action='store_true', help='核对全量库最新报告与内置演示快照是否一致')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--demo-only', action='store_true', help='仅核对离线报告、演示发言和问答，无需启动后端')
+    mode.add_argument('--check-demo', action='store_true', help='核对真实库与演示版各自的报告，并比对共用推演和原文')
     args = parser.parse_args()
     demo = None
-    if args.check_demo:
-        path = ROOT / 'frontend/src/mock/data/company-ai.json'
-        require(path.resolve() == path, '演示文件路径异常')
-        demo = json.loads(path.read_text(encoding='utf-8'))
+    if args.check_demo or args.demo_only:
+        demo = load_data('company-ai.json')
+        check_demo(demo)
+        if args.demo_only:
+            return
     with httpx.Client(base_url='http://127.0.0.1:8600/api/v1', timeout=45, trust_env=False) as client:
         def get(path):
             response = client.get(path)

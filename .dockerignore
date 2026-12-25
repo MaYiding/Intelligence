@@ -1,0 +1,14 @@
+# Only backend code and the public seed corpus go into the backend build.
+**
+!backend/
+!backend/uv.lock
+!backend/pyproject.toml
+!backend/mirofish_intel/
+!backend/mirofish_intel/**/*.py
+!backend/mirofish_intel/**/*.sql
+!data/
+!data/corpus/
+!data/corpus/manifest.json
+!data/corpus/companies/
+!data/corpus/companies/*.json
+!LICENSE

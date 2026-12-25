@@ -9,7 +9,7 @@ from pathlib import Path
 from mirofish_intel.models.gen import InvalidGenOutput
 from mirofish_intel.participants import (BLOCKED_COPY, check_discussion, environment, fact_check,
                                          select_publications, timeline_slots)
-from mirofish_intel.research import CHAPTERS, repair_claims, verify_chapter_figures
+from mirofish_intel.research import repair_claims, verify_chapter_figures
 from mirofish_intel.simulate import (
     DEFAULT_STUDY_QUESTION, REPORT_SECTIONS, ROLE_QUESTIONS, cited_sources, validate_business_terms, complete_sentence, include_sources, label_sources,
     make_answer, make_report, make_turn, numbers_supported, opening, validate_claims,
@@ -226,23 +226,29 @@ class OutputTests(unittest.TestCase):
             self.assertEqual(config[channel], data['mock_environment'][channel])
             self.assertEqual(config[channel]['message_count'], 168)
         report = data['report']['payload']
-        self.assertEqual([s['title'] for s in report['sections']], [c[0] for c in CHAPTERS])
+        self.assertEqual(report['sections'], data['report']['outline']['sections'])
+        self.assertEqual([s['title'] for s in report['sections']], report['entries'][0]['headings'])
+        self.assertGreaterEqual(len(report['sections']), 12)
         self.assertEqual(report['report'], '\n\n'.join(f"## {s['title']}\n\n{s['content']}" for s in report['sections']))
-        self.assertGreater(len(re.findall('[一-龥]', report['report'])), 4000)
+        self.assertGreaterEqual(report['entries'][-1]['characters'], 30000)
         self.assertTrue(any(line.startswith('|') for line in report['sections'][-1]['content'].splitlines()))
-        self.assertEqual([x['action'] for x in report['entries']],
-                         ['plan', 'index'] + ['search']*6 + ['verify'] + ['draft', 'review', 'chapter']*8 + ['complete'])
+        actions = [e['action'] for e in report['entries']]
+        self.assertGreaterEqual(actions.count('search'), 8)
+        self.assertEqual(actions, ['plan', 'index'] + ['search'] * actions.count('search') + ['verify']
+                         + ['draft', 'review', 'chapter'] * len(report['sections']) + ['complete'])
+        chapters = [e for e in report['entries'] if e['action'] == 'chapter']
+        self.assertEqual(sum(e['characters'] for e in chapters), report['entries'][-1]['characters'])
         self.assertTrue(all(set(item.get('ids', [])) <= data['evidence'].keys() for item in report['entries']))
-        self.assertEqual(report['entries'][8]['turn_ids'], [p['id'] for p in people])
+        self.assertEqual(report['entries'][actions.index('verify')]['turn_ids'], [p['id'] for p in people])
         self.assertEqual(data['questions']['version'], report['entries'][-1]['timestamp'])
         self.assertEqual(data['questions']['report_id'], data['report']['report_id'])
-        self.assertEqual(len(data['questions']['report']), 4)
+        self.assertGreaterEqual(len(data['questions']['report']), 8)
         self.assertEqual([x['question'] for x in data['questions']['role']], list(ROLE_QUESTIONS))
         self.assertNotRegex(json.dumps([plan, turns, report, data['questions']], ensure_ascii=False), BLOCKED_COPY)
         for index, section in enumerate(report['sections']):
             self.assertRegex(section['content'], r'〔证据 \d+〕')
             self.assertTrue(complete_sentence(section['content']))
-            record = report['entries'][11 + 3*index]
+            record = chapters[index]
             refs = [report['citations'][int(i)-1] for i in re.findall(r'〔证据 (\d+)〕', section['content'])]
             self.assertEqual(record['ids'], list(dict.fromkeys(refs)))
             self.assertEqual(record['chapter'], index)

@@ -20,7 +20,6 @@ HOST = "127.0.0.1"
 SERVICES = {"backend": (8600, "/api/v1/health"), "gateway": (18600, "/__access"),
             "tunnel": (19602, "/ready")}
 LABEL = {"backend": "真实后端", "gateway": "密码网关", "tunnel": "专用通道"}
-os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 
 def check_path(path):
@@ -54,7 +53,7 @@ def healthy(name):
 def identity(pid):
     if not isinstance(pid, int) or pid <= 1:
         return ""
-    return subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "lstart=,command="],
+    return subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "lstart=,command="],
                           env={**os.environ, "LC_ALL": "C"}, capture_output=True, text=True).stdout.strip()
 
 
@@ -90,7 +89,7 @@ def stop(name):
 
 
 def start():
-    cf = shutil.which("cloudflared")
+    cf = shutil.which(os.environ.get("CLOUDFLARED_BIN") or "cloudflared")
     if not cf:
         raise RuntimeError("找不到 cloudflared，请先安装")
     for path in [STATE / "login.json", STATE / "tunnel.token"]:
@@ -141,7 +140,7 @@ def start():
                 process.terminate()
             record(name).unlink(missing_ok=True)
         raise
-    print("真实站已启动  https://intelligence.oracleproto.com/  可关闭此窗口。")
+    print("真实站已启动，可通过已配置的域名访问。")
 
 
 def main():

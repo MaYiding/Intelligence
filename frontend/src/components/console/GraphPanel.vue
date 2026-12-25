@@ -54,6 +54,8 @@
       <div v-if="useGraphBrowser && !pageNodes.length" class="no-matches">没有匹配结果，请换一个关键词</div>
       <div v-else-if="useGraphBrowser && !selectedItem && !showResults" class="graph-scope">
         {{ currentScopeLabel }} · {{ renderData.nodes.length.toLocaleString() }} 个节点 · {{ renderData.edges.length.toLocaleString() }} 条关系
+        <button v-if="overviewMode && currentScope.key==='full'" type="button" class="detail-zoom"
+          @click="toggleDetails">{{ detailScale ? '恢复全景' : '放大细节' }}</button>
       </div>
       <!-- 图谱可视化 -->
       <div v-if="graphData" class="graph-view">
@@ -292,6 +294,11 @@ function zoomBy(scale) {
     userZoomed = true
     svgSelection.call(zoomControl.scaleBy, scale)
   }
+}
+const detailScale = ref(false)
+function toggleDetails() {
+  if (detailScale.value) overview?.fit()
+  else overview?.zoomToDetails()
 }
 let overview = null
 let overviewData = null
@@ -1061,6 +1068,7 @@ const renderGraph = () => {
       overview = attachOverview(overviewSvg.value, overviewLayout(overviewData, palette, viewport), {
         open: openNode, dismiss: closeDetailPanel, edgeLabels: () => showEdgeLabels.value,
         labelLayer: graphLabels.value,
+        onZoom: scale => { detailScale.value = scale >= 2.5 },
         openRelation: data => { selectedItem.value = { type:'edge', data } },
       })
       overview.highlight(highlightIds.value)
@@ -1162,6 +1170,11 @@ onUnmounted(() => {
 }
 
 .graph-overview { cursor:grab; touch-action:none; }
+.graph-scope .detail-zoom {
+  pointer-events:auto; cursor:pointer; margin-left:7px; padding:2px 5px; color:#234662;
+  border:1px solid #dce2e7; background:#fff; border-radius:4px; font-size:11px;
+}
+.graph-scope .detail-zoom:hover { background:#eef4f8; }
 .graph-browser input { min-width:115px; flex:1; }
 .graph-browser .graph-scope-switch { flex:none; display:flex; flex-wrap:nowrap; gap:3px; }
 .graph-browser .graph-scope-switch button { margin:0; white-space:nowrap; }

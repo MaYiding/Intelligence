@@ -60,14 +60,29 @@
           <div v-else-if="!isLive" class="console-box console-section">{{ error || '正在读取离线资料…' }}</div>
           <div v-else class="console-box live-box">
             <div class="console-section">
-              <div class="console-header"><span class="console-label">01 / 已入库情报</span><span class="console-meta">{{ projects.length }} 个图谱</span></div>
+              <div class="console-header"><span class="console-label">01 / 企业情报库</span><span class="console-meta">{{ projects.length }} 个项目</span></div>
               <p v-if="loading" class="picker-hint">正在读取情报库…</p>
               <p v-if="error" class="picker-hint error">{{ error }} <button class="inline-link" @click="load">重试</button></p>
-              <p v-if="!loading && !loadFailed && !projects.length" class="picker-hint">暂无可用的情报图谱。</p>
-              <div v-for="project in projects" :key="project.project_id" class="project-row">
-                <div><h2>{{ project.is_archive ? '企业情报全量库' : '企业情报资料库' }}</h2><p>{{ project.company_count ? project.company_count + ' 家企业 · ' : '' }}{{ project.document_count?.toLocaleString() }} 条资料 · {{ project.event_count?.toLocaleString() }} 个事件</p></div>
-                <div class="project-actions"><button class="start-engine-btn compact" :disabled="!!starting || !generationReady" @click="start(project)">{{ starting === project.project_id ? '正在创建…' : '开始新推演' }}</button><RouterLink :to="{ name: 'Process', params: { projectId: project.project_id } }">入库过程与图谱</RouterLink><RouterLink v-if="project.simulation_id" :to="{ name: 'Simulation', params: { simulationId: project.simulation_id } }">最近推演</RouterLink><RouterLink v-if="project.report_id" :to="{ name: 'Report', params: { reportId: project.report_id } }">查看最新报告</RouterLink></div>
-              </div>
+              <template v-if="!loading && !loadFailed">
+                <p v-if="!generationReady" class="picker-hint">配置生成服务并重启后端后即可发起新推演。</p>
+                <div v-for="project in projects" :key="project.project_id" class="project-row">
+                  <div>
+                    <h2>{{ project.is_archive ? '企业情报全量库' : project.name || '企业情报资料库' }}</h2>
+                    <p>{{ project.company_count ? project.company_count + ' 家企业 · ' : '' }}{{ project.document_count?.toLocaleString() }} 条资料
+                      <template v-if="project.graph_id"> · {{ project.event_count?.toLocaleString() }} 个事件</template>
+                    </p>
+                  </div>
+                  <div class="project-actions">
+                    <button v-if="project.graph_id" class="start-engine-btn compact" :disabled="!!starting || !generationReady" @click="start(project)">{{ starting === project.project_id ? '正在创建…' : '开始新推演' }}</button>
+                    <RouterLink :to="{ name: 'Process', params: { projectId: project.project_id } }">
+                      {{ project.graph_id ? '入库过程与图谱' : project.status === 'failed' ? '查看失败原因与重试' : '查看入库进度' }}
+                    </RouterLink>
+                    <RouterLink v-if="project.simulation_id" :to="{ name: 'Simulation', params: { simulationId: project.simulation_id } }">最近推演</RouterLink>
+                    <RouterLink v-if="project.report_id" :to="{ name: 'Report', params: { reportId: project.report_id } }">查看最新报告</RouterLink>
+                  </div>
+                </div>
+                <LiveCorpusPicker :initial="!projects.length" :ready="reviewReady" />
+              </template>
             </div>
           </div>
         </div>
@@ -77,7 +92,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { readState, resetReplay } from '../../utils/replay'
 import Logo from '../../components/common/Logo.vue'
@@ -85,6 +100,9 @@ import { apiMode, createSimulation, getHealth, listProjects } from '@/api'
 
 const router = useRouter()
 const isLive = apiMode === 'live'
+const LiveCorpusPicker = import.meta.env.VITE_API_MODE === 'live'
+  ? defineAsyncComponent(() => import('../../components/console/LiveCorpusPicker.vue')) : null
+const reviewReady = ref(false)
 const backendState = ref(isLive ? 'checking' : 'ready')
 const projects = ref([])
 const loading = ref(isLive)
@@ -123,8 +141,8 @@ async function load() {
   loading.value = false
   if (!health.success || !list.success) { projects.value = []; loadFailed.value = true; error.value = health.error || list.error || '无法读取情报库'; backendState.value = 'error'; return }
   backendState.value = 'ready'; generationReady.value = health.data.gen_configured && !health.data.cache_only
-  if (!generationReady.value) error.value = '生成服务当前不可用，请检查服务连接。'
-  projects.value = list.data.filter(project => project.status === 'graph_completed' && project.graph_id).sort((a, b) => b.document_count - a.document_count)
+  reviewReady.value = health.data.review_ready && !health.data.cache_only
+  projects.value = list.data
 }
 async function start(project) {
   starting.value = project.project_id; error.value = ''
@@ -161,7 +179,7 @@ onMounted(async () => {
 .scope-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; } .scope-grid div { border:1px solid #eee; background:#fafafa; padding:12px 8px; } .scope-grid strong { display:block; font:700 1.2rem var(--font-mono); } .scope-grid span { display:block; margin-top:6px; color:#777; font-size:.72rem; line-height:1.35; }
 .console-divider { border-top:1px solid #eee; padding:12px 20px 0; color:#999; font:.7rem var(--font-mono); } .question-card { border:1px solid #ddd; padding:14px; line-height:1.7; color:#333; background:#fafafa; }
 .start-engine-btn { border:none; background:#000; color:#fff; padding:12px 18px; display:inline-flex; align-items:center; justify-content:space-between; gap:24px; cursor:pointer; font-weight:600; } .start-engine-btn:hover:not(:disabled) { background:#333; } .start-engine-btn:disabled { opacity:.45; cursor:not-allowed; } .start-engine-btn.compact { padding:9px 12px; font-size:.8rem; } .btn-arrow { font-size:1.2rem; } .secondary-link { margin-left:16px; color:#555; text-decoration:underline; font-size:.82rem; }
-.live-box { background:#fff; } .project-row { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:16px 0; border-top:1px solid #eee; } .project-row h2 { font-size:1rem; margin:0 0 6px; } .project-row p { margin:0; color:#777; font-size:.8rem; } .project-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; } .project-actions a { color:#555; text-decoration:underline; font-size:.8rem; }
+.live-box { background:#fff; } .project-row { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:16px 0; border-top:1px solid #eee; } .project-row h2 { font-size:1rem; overflow-wrap:anywhere; margin:0 0 6px; } .project-row p { margin:0; color:#777; font-size:.8rem; } .project-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; justify-content:flex-end; } .project-actions a { color:#555; text-decoration:underline; font-size:.8rem; }
 .picker-hint { color:#777; font-size:.85rem; line-height:1.5; } .picker-hint.error { color:#a42d26; } .inline-link { border:0; padding:0; background:none; color:#000; text-decoration:underline; cursor:pointer; }
 .start-engine-btn:not(.compact) { width:100%; padding:20px; font:700 1.1rem var(--font-mono); letter-spacing:1px; }
 .start-engine-btn:hover:not(:disabled) { background:var(--orange); }
@@ -171,4 +189,5 @@ onMounted(async () => {
 .companies summary { cursor:pointer; }
 .companies > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(105px,1fr)); gap:8px; padding:12px 0; }
 @media (max-width: 900px) { .dashboard-section { flex-direction:column; gap:32px; align-items:stretch; } .left-panel,.right-panel { flex:none; } .main-content { padding:24px 16px; } .scope-grid { grid-template-columns:repeat(2,1fr); } .navbar { padding:0 16px; } }
+@media (max-width: 620px) { .project-row { align-items:flex-start; flex-direction:column; } .project-actions { justify-content:flex-start; } }
 </style>

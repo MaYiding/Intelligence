@@ -1,9 +1,10 @@
 <template>
-  <div class="interaction-panel">
+  <div class="interaction-panel" :class="{ 'reading-chapter':readingChapter }">
+    <button v-if="readingChapter" type="button" class="return-chat" @click="returnToChat">← 返回深度互动</button>
     <!-- Main Split Layout -->
     <div class="main-split-layout">
-      <div class="left-panel report-style">
-        <ReportArticle :report="report" :graph-id="graphId" />
+      <div ref="readerPane" class="left-panel report-style">
+        <ReportArticle ref="reader" :report="report" :graph-id="graphId" :turns="simulation?.turns" />
       </div>
       <!-- RIGHT PANEL: Interaction Interface -->
       <div class="right-panel" ref="rightPanel">
@@ -126,7 +127,15 @@
 
           <!-- Chat Messages -->
           <div class="chat-messages" ref="chatMessages">
-            <div v-if="chatHistory.length === 0" class="chat-empty">
+            <div v-if="!chatHistory.length && demoQuestion?.length" class="question-samples">
+              <div class="sample-head">
+                <span>{{ chatTarget==='report_agent' ? '点选报告问题' : '向'+selectedAgent.name+'提问' }}</span>
+                <button v-if="demoQuestion.length>4" type="button" @click="nextExamples">换一组 ↻</button>
+              </div>
+              <button v-for="q in suggestions" :key="q" type="button" class="sample-question"
+                :disabled="isSending" @click="askExample(q)"><span>{{ q }}</span><span aria-hidden="true">→</span></button>
+            </div>
+            <div v-else-if="chatHistory.length === 0" class="chat-empty">
               <div class="empty-icon">
                 <svg viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5">
                   <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
@@ -154,9 +163,14 @@
                   </span>
                   <span class="message-time">{{ formatTime(msg.timestamp) }}</span>
                 </div>
-                <EvidenceReferences :graph-id="graphId" :ids="msg.citations" :labels="answerLabels(msg.citations)">
+                <EvidenceReferences reader :graph-id="graphId" :ids="msg.citations" :labels="answerLabels(msg.citations)">
                   <div class="message-text" v-html="renderMarkdown(msg.content, { labels: answerLabels(msg.citations) })"></div>
                 </EvidenceReferences>
+                <div class="answer-chapters" v-if="msg.related?.length">
+                  <button v-for="i in msg.related" :key="i" type="button" @click="openChapter(i,$event.currentTarget)">
+                    第 {{ i+1 }} 章 · {{ report.outline.sections[i].title }} ↗
+                  </button>
+                </div>
               </div>
             </div>
             <div v-if="isSending" class="chat-message assistant">
@@ -330,7 +344,7 @@
                   </svg>
                   <span>{{ result.question }}</span>
                 </div>
-                <EvidenceReferences :graph-id="graphId" :ids="result.citations" :labels="answerLabels(result.citations)">
+                <EvidenceReferences reader :graph-id="graphId" :ids="result.citations" :labels="answerLabels(result.citations)">
                   <div class="result-answer" v-html="renderMarkdown(result.answer, { labels: answerLabels(result.citations) })"></div>
                 </EvidenceReferences>
               </div>
@@ -355,6 +369,7 @@
 import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import { apiMode, chatWithReport, interviewAgents, getSimulationProfilesRealtime, getDemoQuestions } from '@/api'
 import { renderMarkdown } from '../../utils/markdown'
+import { relatedChapters, reportLabels } from '../../utils/reportReader'
 import EvidenceReferences from './EvidenceReferences.vue'
 import ReportArticle from './ReportArticle.vue'
 import HistoryNotice from './HistoryNotice.vue'
@@ -379,6 +394,34 @@ const showFullProfile = ref(false)
 const isLive = apiMode === 'live'
 const demoQuestions = ref({})
 const demoQuestion = computed(() => demoQuestions.value[chatTarget.value === 'report_agent' ? 'report' : 'role'])
+
+const samplePage = ref(0)
+const suggestions = computed(() => {
+  const items = demoQuestion.value || []
+  const start = items.length > 4 ? samplePage.value * 4 : 0
+  return items.slice(start, start+4)
+})
+function nextExamples() {
+  samplePage.value = (samplePage.value + 1) % Math.ceil(demoQuestion.value.length / 4)
+}
+function askExample(question) {
+  chatInput.value = question
+  sendMessage()
+}
+
+const reader = ref(null), readerPane = ref(null), readingChapter = ref(false)
+let chapterButton
+async function openChapter(i, button) {
+  chapterButton = button
+  readingChapter.value = !readerPane.value?.clientWidth
+  await nextTick()
+  reader.value?.reveal(i)
+}
+async function returnToChat() {
+  readingChapter.value = false
+  await nextTick()
+  chapterButton?.focus({preventScroll:true})
+}
 
 // Chat State
 const chatInput = ref('')
@@ -467,11 +510,7 @@ const formatTime = (timestamp) => {
 
 // Keep report source numbers stable even if a reply only cites one source.
 function answerLabels(ids) {
-  let extra = 0
-  return (ids || []).map(id => {
-    const index = props.report.payload?.citations?.indexOf(id) ?? -1
-    return index < 0 ? '补充原文 ' + (++extra) : '报告证据 ' + (index + 1)
-  })
+  return reportLabels(ids, props.report.payload?.citations)
 }
 
 function historyEntry({ role, content, citations }) {
@@ -516,7 +555,13 @@ const sendMessage = async () => {
     })
   } finally {
     isSending.value = false
-    scrollToBottom()
+    // Keep long answers at the start while shorter exchanges retain the question above.
+    nextTick(() => {
+      const pane = chatMessages.value
+      const answer = pane?.querySelector('.chat-message.assistant:last-child')
+      if (!answer) return
+      pane.scrollTop += answer.getBoundingClientRect().top - pane.getBoundingClientRect().top - 12
+    })
     // 自动保存对话记录到缓存
     saveChatHistory()
   }
@@ -544,6 +589,7 @@ const sendToReportAgent = async (message) => {
       role: 'assistant',
       content: res.data.response || res.data.answer || '无响应',
       citations: res.data.citations,
+      related: isLive ? [] : relatedChapters(props.report.payload?.entries, res.data.citations),
       timestamp: new Date().toISOString()
     })
     addLog('报告智能体 已回复')
@@ -770,7 +816,7 @@ onUnmounted(() => {
   width: 44%;
   background: white;
   border-right: 1px solid #dce4e9;
-  padding: 28px clamp(18px, 3vw, 42px) 60px;
+  padding: 0 clamp(18px, 3vw, 42px) 60px;
   overflow-y: auto;
 }
 .interaction-nav {
@@ -1409,6 +1455,21 @@ onUnmounted(() => {
   gap: 16px;
   color: #9CA3AF;
 }
+
+.question-samples {
+  flex:none; margin-block:auto; padding:5px 0; align-self:center;
+  display:grid; gap:9px; width:min(100%,560px); font-size:13px;
+}
+.sample-head,.sample-question { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.sample-head { padding:0 2px 3px; color:#475569; font-size:12px; font-weight:600; }
+.sample-head button { color:#526273; font-weight:400; cursor:pointer; }
+.sample-question { width:100%; border:1px solid #e1e6eb; padding:12px 14px; border-radius:8px; line-height:1.65; text-align:left; color:#233142; cursor:pointer; }
+.sample-question:hover,.sample-question:focus-visible { border-color:#97a6b6; background:#f6f8fa; }
+.sample-question span:last-child { color:#637286; }
+.answer-chapters { display:flex; flex-wrap:wrap; gap:5px 12px; }
+.answer-chapters button,.return-chat { color:#245779; font-size:12px; cursor:pointer; text-align:left; }
+.answer-chapters button:hover { text-decoration:underline; }
+.return-chat { display:none; background:#fff; padding:10px 14px; border-bottom:1px solid #e5e7eb; }
 
 .empty-icon {
   opacity: 0.3;
@@ -2172,6 +2233,9 @@ onUnmounted(() => {
 .survey-setup-body .setup-section { flex-shrink:0; }
 @container (max-width: 970px) {
   .left-panel.report-style { display: none; }
+  .reading-chapter .left-panel.report-style { display:block; width:100%; padding-inline:14px; }
+  .reading-chapter .right-panel { display:none; }
+  .return-chat { display:block; }
 }
 @container (max-width: 720px) {
   .action-bar { padding: 9px 10px; }
@@ -2190,6 +2254,22 @@ onUnmounted(() => {
   .result-card { padding: 14px; }
 }
 @container (max-width: 480px) {
+  .sample-question { padding:9px 11px; }
+  .question-samples { gap:7px; }
+  .message-text :deep(.md-table-scroll:has(td[data-column]) thead) {
+    position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden;
+  }
+  .message-text :deep(.md-table-scroll:has(td[data-column]) :is(table,tbody,tr,td)) {
+    display:block; width:100%; min-width:0; border:0; padding:0; text-align:left;
+  }
+  .message-text :deep(.md-table-scroll:has(td[data-column]) tr+tr) {
+    border-top:1px solid #dce3ea; margin-top:12px; padding-top:12px;
+  }
+  .message-text :deep(td[data-column]+td) { margin-top:7px; }
+  .message-text :deep(td[data-column]::before) {
+    content:attr(data-column); display:block; font-size:11px; font-weight:600; color:#607184; margin-bottom:2px;
+  }
+  .message-text :deep(td[data-column]:first-child) { font-weight:650; font-size:14px; }
   .action-bar-tabs .tab-pill { padding: 7px 8px; font-size: 12px; }
   .action-bar-tabs svg, .message-avatar { display: none; }
   .tab-pill span { max-width: 7em; overflow: hidden; text-overflow: ellipsis; }

@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from capture_demo import ROOT, capture, local, verify_capture
+from public_data import mask_contacts
 
 SNAPSHOT = ROOT / 'frontend/src/mock/data/company-ai.json'
 
@@ -14,10 +15,11 @@ SNAPSHOT = ROOT / 'frontend/src/mock/data/company-ai.json'
 def public_data(value):
     if isinstance(value, dict):
         return {k: public_data(v) for k, v in value.items() if k not in
-                {'provider', 'model', 'resolved_model', 'by_model'}}
+                {'provider', 'model', 'resolved_model', 'by_model', 'base_url', 'api_key',
+                 'key_hint', 'authorization', 'file_name', 'state_dir', 'corpus_dir', 'http_proxy'}}
     if isinstance(value, list):
         return [public_data(v) for v in value]
-    return value
+    return mask_contacts(value) if isinstance(value, str) else value
 
 
 def combine_usage(rows):
@@ -42,7 +44,7 @@ def publish(sim_id, question_file):
         raise ValueError('图谱或语料版本有变化，请先重新导出完整数据包')
     with gzip.open(local(dest.with_name('evidence.json.gz')), 'rt', encoding='utf-8') as stream:
         evidence = json.load(stream)
-    if any(evidence.get(k) != v for k, v in snapshot['evidence'].items()):
+    if any(evidence.get(k) != public_data(v) for k, v in snapshot['evidence'].items()):
         raise ValueError('演示原文与真实版本不匹配')
     snapshot.update(project=original['project'], graph=original['graph'])
     snapshot['project']['processing_usage'] = combine_usage(snapshot['project']['processing_usage'])

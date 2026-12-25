@@ -77,7 +77,7 @@
           <div class="step-info"><span class="step-num">03</span><span class="step-title">构建完成</span></div>
           <span v-if="complete" class="badge success">已完成</span>
         </div>
-        <p class="description">{{ complete ? '图谱覆盖全库。下一步将围绕企业 AI 投入与业务价值，从中选取相关原文、安排角色和推演轮次。' : '等待情报网络构建完成。' }}</p>
+        <p class="description">{{ complete ? '所选资料已完成建图。下一步将围绕企业 AI 投入与业务价值，从中选取相关原文、安排角色和推演轮次。' : '等待情报网络构建完成。' }}</p>
         <p v-if="complete && !generationReady" class="description">当前生成服务不可用，仍可查看已有推演。</p>
         <div class="action-btn-group">
           <button v-if="existingSimulationId && complete" class="action-btn" @click="goToExistingSimulation">{{ isLive ? '查看上轮推演' : '继续上次演示' }}</button>

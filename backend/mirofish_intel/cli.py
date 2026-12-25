@@ -5,7 +5,7 @@ import uvicorn
 
 
 def main():
-    parser = argparse.ArgumentParser(description='启动 MiroFish Intelligence API')
+    parser = argparse.ArgumentParser(description='启动 Intelligence API')
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8600)
     options = parser.parse_args()

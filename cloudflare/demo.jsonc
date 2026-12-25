@@ -4,10 +4,6 @@
   "workers_dev": false,
   "main": "demo.mjs",
   "preview_urls": false,
-  "routes": [
-    { "pattern": "demo.intelligence.oracleproto.com", "custom_domain": true },
-    { "pattern": "www.demo.intelligence.oracleproto.com", "custom_domain": true }
-  ],
   "assets": {
     "directory": "../frontend/dist-demo",
     "binding": "ASSETS"

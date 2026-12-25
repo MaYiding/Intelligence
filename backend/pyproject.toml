@@ -1,7 +1,8 @@
 [project]
 name = "mirofish-intel"
 version = "0.1.0"
-description = "MiroFish Intelligence 后端：情报入库流水线（事件抽取 / 事件合并 / 信息抽取 / 入库判定 / 情报网络图）与接口"
+license = "MIT"
+description = "Intelligence 后端：情报入库流水线（事件抽取 / 事件合并 / 信息抽取 / 入库判定 / 情报网络图）与接口"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

@@ -30,6 +30,22 @@ markdown.renderer.rules.image = (tokens, index) => markdown.utils.escapeHtml(tok
 const renderFence = markdown.renderer.rules.fence
 markdown.renderer.rules.fence = (tokens, index, options, env, self) =>
   renderFence(tokens, index, options, env, self).replace('<pre>', '<pre class="code-block">')
+// Retain the column names for narrow screens where answer rows are
+// displayed vertically. Markdown-it escapes all attributes on render.
+markdown.core.ruler.after('inline', 'table_column_names', state => {
+  let headers = [], column = 0
+  const tokens = state.tokens
+  for (let i=0; i<tokens.length; i++) {
+    const token = tokens[i]
+    if (token.type === 'table_open') headers = []
+    if (token.type === 'th_open') headers.push(tokens[i+1]?.content || '')
+    if (token.type === 'tr_open') column = 0
+    if (token.type === 'td_open') {
+      const name = headers[column++]
+      if (name) token.attrSet('data-column', name)
+    }
+  }
+})
 const renderTable = markdown.renderer.rules.table_open || renderToken
 markdown.renderer.rules.table_open = (tokens, index, options, env, self) =>
   '<div class="md-table-scroll">' + renderTable(tokens, index, options, env, self)

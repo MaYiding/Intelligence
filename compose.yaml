@@ -1,0 +1,42 @@
+# Select exactly the service you want: docker compose up --build demo  OR  live
+services:
+  demo:
+    profiles: [demo]
+    build:
+      context: ./frontend
+      target: demo
+    ports: ["127.0.0.1:3100:80"]
+
+  live:
+    profiles: [live]
+    build:
+      context: ./frontend
+      target: live
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports: ["127.0.0.1:3180:80"]
+
+  backend:
+    profiles: [live]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      MI_STATE_DIR: data/state
+      MI_CORPUS_DIR: data/corpus
+    volumes:
+      - type: bind
+        source: ./.env
+        target: /app/.env
+        read_only: true
+        bind:
+          create_host_path: false
+      - intelligence-state:/app/data/state
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8600/api/v1/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+volumes:
+  intelligence-state:

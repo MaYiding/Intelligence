@@ -11,9 +11,11 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'backend'))
+from mirofish_intel.config import Settings
 from mirofish_intel.pipeline.trace import read_review, read_trace
 from mirofish_intel.store.db import DB
 from sync_mock_snapshot import public_data, verify_capture
+from public_data import mask_contacts
 
 
 def read(path):
@@ -23,12 +25,12 @@ def read(path):
 
 
 def dump(obj):
-    return json.dumps(obj, ensure_ascii=False, separators=(',', ':')).encode()
+    return mask_contacts(json.dumps(obj, ensure_ascii=False, separators=(',', ':'))).encode()
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--state', default='data/state/full-20261220')
+    parser.add_argument('--state', default='data/state')
     parser.add_argument('--case', default='company-ai-current.json')
     parser.add_argument('--questions', default=None)
     args = parser.parse_args()
@@ -49,7 +51,8 @@ def main():
     graph = json.loads(db.scalar('SELECT data FROM graph_snapshots WHERE graph_id=? AND project_id=?',
                                  (sim['graph_id'], sim['project_id'])))
     companies = {c['slug']: c for c in read(ROOT / 'data/corpus/manifest.json')['companies']}
-    trace = read_trace(db, project, graph, companies, ('typesafe/jev-1.16', 'https://openrouter.ai/api/alpha/decisions'))
+    settings = Settings.load()
+    trace = read_trace(db, project, graph, companies, (settings.jev_model, settings.jev_base_url))
     totals = trace['totals']
     if totals['facts'] != totals['segments']:
         raise ValueError('图谱对应的抽取产物不完整，请核对判断模型和版本')

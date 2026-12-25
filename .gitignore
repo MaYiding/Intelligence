@@ -30,11 +30,11 @@ dist-ssr
 # Worktrees
 .worktrees
 
-# ---- MiroFish-Intelligence ----
+# ---- Intelligence ----
 # 凭据集中放在根目录 .env（不入库）；入库的是模板 .env.sample 和演示模式的覆盖文件 .env.demo
 .env.*
-!.env.sample
-!.env.demo
+!/.env.sample
+!/.env.demo
 .agent-env
 
 # Python 后端
@@ -50,3 +50,25 @@ data/cache/
 
 # 前端演示产物
 dist-demo/
+
+# Deployment credentials, local databases and generated artifacts
+.intelligence.local/
+.wrangler/
+.dev.vars*
+*.pem
+*.key
+*.p12
+*.pfx
+*.token
+login.json
+*.db
+*.sqlite
+*.sqlite3
+*.db-*
+*.sqlite-*
+*.sqlite3-*
+*.partial
+*.zip
+
+# Per-site Worker configuration
+/cloudflare/*.local.jsonc
